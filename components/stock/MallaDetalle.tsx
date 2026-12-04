@@ -109,10 +109,10 @@ export default function MallaDetalle({
                       <span
                         className={cx(
                           'text-xs font-medium',
-                          g.vendidas ? 'text-emerald-700' : g.senadas ? 'text-violet-700' : 'text-orange-700'
+                          g.vendidas ? 'text-emerald-700' : g.senadas ? 'text-violet-700' : g.propias ? 'text-amber-800' : 'text-orange-700'
                         )}
                       >
-                        {g.vendidas ? 'Vendida' : g.senadas ? 'Señada' : 'Disponible'}
+                        {g.vendidas ? 'Vendida' : g.senadas ? 'Señada' : g.propias ? 'Se la quedó un socio' : 'Disponible'}
                       </span>
                     </p>
                     <p className="mt-1 whitespace-pre-line text-sm text-orange-950">

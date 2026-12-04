@@ -17,12 +17,22 @@ import { Miniatura, mediaDe } from './Media'
 import { Boton, colorPlata, cx } from './ui'
 
 export function EstadoBadge({ stats }: { stats: MallaStats }) {
-  const { estado, vendidas, senadas, unidades } = stats
+  const { estado, vendidas, senadas, propias, propiasDe, unidades } = stats
+  // "Se la quedó Bruno" / "2 se quedaron"
+  const quedadas =
+    propias === 0
+      ? ''
+      : propias === 1
+        ? `${unidades > 1 ? '1 ' : ''}se la quedó ${propiasDe[0]}`
+        : new Set(propiasDe).size === 1
+          ? `${propias} se quedó ${propiasDe[0]}`
+          : `${propias} se quedaron ustedes`
   let texto: string
-  if (estado === 'vendida') texto = unidades > 1 ? `Vendidas (${unidades})` : 'Vendida'
+  if (estado === 'vendida')
+    texto = propias === 0 ? (unidades > 1 ? `Vendidas (${unidades})` : 'Vendida') : vendidas === 0 ? quedadas : 'Agotada'
   else if (estado === 'senada') texto = unidades > 1 ? `${senadas} señada${senadas > 1 ? 's' : ''}` : 'Señada'
   else if (estado === 'parcial')
-    texto = [vendidas && `${vendidas} de ${unidades} vendidas`, senadas && `${senadas} señada${senadas > 1 ? 's' : ''}`]
+    texto = [vendidas && `${vendidas} de ${unidades} vendidas`, senadas && `${senadas} señada${senadas > 1 ? 's' : ''}`, quedadas]
       .filter(Boolean)
       .join(' · ')
   else if (estado === 'stock') texto = 'En stock'
@@ -31,7 +41,7 @@ export function EstadoBadge({ stats }: { stats: MallaStats }) {
     <span
       className={cx(
         'inline-flex shrink-0 items-center rounded-full px-2 py-0.5 text-[11px] font-semibold',
-        estado === 'vendida' && 'bg-emerald-100 text-emerald-700',
+        estado === 'vendida' && (vendidas === 0 && propias > 0 ? 'bg-amber-100 text-amber-800' : 'bg-emerald-100 text-emerald-700'),
         estado === 'senada' && 'bg-violet-100 text-violet-700',
         estado === 'parcial' && 'bg-amber-100 text-amber-800',
         estado === 'stock' && 'bg-cyan-50 text-cyan-700',

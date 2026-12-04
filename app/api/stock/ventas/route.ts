@@ -1,7 +1,7 @@
 import { prisma } from '@/lib/prisma'
 import { ErrorStock, leerBody, normalizarDetalles, parsearFecha, responder, talleSchema, ventaSchema } from '@/lib/stock/server'
 
-// Registra una venta o una seña (la seña reserva la unidad hasta que se complete o se cancele).
+// Registra una venta, una seña (reserva la unidad hasta que se complete o se cancele) o una que se queda un socio.
 export async function POST(request: Request) {
   return responder(request, async () => {
     const data = await leerBody(request, ventaSchema)
@@ -49,6 +49,13 @@ export async function POST(request: Request) {
       if (data.tipo === 'venta') {
         await tx.stockVenta.create({
           data: { ...base, estado: 'vendida', vendedor: data.vendedor, precio: data.precio },
+        })
+      } else if (data.tipo === 'propia') {
+        // Queda registrada al costo (las cuentas usan siempre el costo actual de la malla)
+        const costo = data.costo ?? malla.costo
+        if (!(costo > 0)) throw new ErrorStock('Poné cuánto costó la malla, así se le descuenta a quien se la queda')
+        await tx.stockVenta.create({
+          data: { ...base, estado: 'propia', vendedor: data.socio, precio: costo },
         })
       } else {
         if (data.precio && data.precio < data.sena) {

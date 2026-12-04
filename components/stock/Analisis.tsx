@@ -200,7 +200,7 @@ function niceMax(v: number) {
 
 export default function Analisis({ tanda }: { tanda: Tanda }) {
   const a = analisisTanda(tanda)
-  const hayVentas = a.vendidas + a.senadas > 0
+  const hayVentas = a.vendidas + a.senadas + a.propias > 0
   const socios = [...a.porSocio].sort((x, y) => y.vendidas - x.vendidas || y.cobrado - x.cobrado)
   const maxSocio = Math.max(1, ...socios.map((s) => s.vendidas))
 
@@ -226,11 +226,17 @@ export default function Analisis({ tanda }: { tanda: Tanda }) {
           <p className="mt-1 text-2xl font-bold text-slate-900 sm:text-3xl">{a.dias === 0 ? 'Arrancó hoy' : `Lleva ${dias(a.dias)}`}</p>
         )}
         <div className="mt-3 flex items-center gap-3">
-          <Medidor valor={a.vendidas} total={a.unidades} className="flex-1" />
+          <Medidor valor={a.vendidas + a.propias} total={a.unidades} className="flex-1" />
           <span className="text-sm font-semibold tabular-nums">{Math.round(a.pctVendido)}%</span>
         </div>
         <p className="mt-1.5 text-sm text-slate-600">
           {a.vendidas} de {a.unidades} vendidas
+          {a.propias > 0 && (
+            <span className="text-amber-800">
+              {' · '}
+              {a.propias === 1 ? '1 se la quedó un socio' : `${a.propias} se las quedaron ustedes`}
+            </span>
+          )}
           {a.senadas > 0 && <span className="text-violet-700"> · {a.senadas} señada{a.senadas > 1 ? 's' : ''}</span>}
           {!a.terminada &&
             (a.proyeccion ? (
@@ -297,7 +303,8 @@ export default function Analisis({ tanda }: { tanda: Tanda }) {
       <section className="rounded-2xl border border-slate-200 bg-white p-4 sm:p-5">
         <h3 className="font-semibold text-slate-900">Plata cobrada vs. lo que se gastó</h3>
         <p className="mb-3 text-xs text-slate-500">
-          Ventas y señas sumadas día a día. Cuando la línea pasa el gasto, ya recuperaron lo invertido
+          Ventas y señas sumadas día a día{a.propias > 0 && ' (las que se quedaron ustedes, al costo)'}. Cuando la línea pasa el
+          gasto, ya recuperaron lo invertido
           {a.recupero && <span className="text-emerald-700"> (punto verde)</span>}.
         </p>
         {hayVentas ? (

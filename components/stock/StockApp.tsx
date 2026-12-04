@@ -261,6 +261,12 @@ export default function StockApp({ clave, inicial }: { clave: string; inicial: S
                   <p className="text-xs text-slate-500">
                     quedan {stats.enStock}
                     {stats.senadas > 0 && <span className="text-violet-700"> · {stats.senadas} señada{stats.senadas > 1 ? 's' : ''}</span>}
+                    {stats.propias > 0 && (
+                      <span className="text-amber-800">
+                        {' · '}
+                        {stats.propias} {stats.propias === 1 ? 'se quedó un socio' : 'se quedaron ustedes'}
+                      </span>
+                    )}
                   </p>
                 </div>
               </div>
@@ -283,7 +289,7 @@ export default function StockApp({ clave, inicial }: { clave: string; inicial: S
                   [
                     ['mallas', `Mallas (${tanda.mallas.length})`],
                     ['cuentas', 'Cuentas'],
-                    ['ventas', `Ventas (${stats.vendidas + stats.senadas})`],
+                    ['ventas', `Ventas (${stats.vendidas + stats.senadas + stats.propias})`],
                     ['analisis', 'Análisis'],
                   ] as const
                 ).map(([k, label]) => (

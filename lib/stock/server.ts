@@ -238,7 +238,7 @@ export async function getStockData(): Promise<StockData> {
                 mallaId: v.mallaId,
                 talleId: v.talleId,
                 talle: v.talle,
-                estado: v.estado === 'senada' ? 'senada' : 'vendida',
+                estado: v.estado === 'senada' || v.estado === 'propia' ? v.estado : 'vendida',
                 vendedor: v.vendedor as Socio,
                 precio: v.precio,
                 sena: v.sena,
@@ -343,7 +343,17 @@ export const ventaSchema = z.discriminatedUnion('tipo', [
     senaPor: z.enum(SOCIOS, { error: 'Elegí quién cobró la seña' }),
     sena: z.number({ error: 'Poné cuánto salió la seña' }).positive('Poné cuánto salió la seña'),
     precio: plata.optional(), // precio total acordado (opcional)
-    cliente: z.string().trim().max(80).default(''),
+    cliente: z.string({ error: 'Poné quién la señó' }).trim().min(1, 'Poné quién la señó').max(80),
+    costo: plata.optional(),
+    fecha,
+  }),
+  // Se la queda un socio: no entra plata, se le descuenta el costo de lo que se lleva
+  z.object({
+    tipo: z.literal('propia'),
+    mallaId: z.string().min(1),
+    talleId: z.string().min(1, 'Elegí el talle'),
+    detalleId: z.string().min(1).max(64).nullable().default(null),
+    socio: z.enum(SOCIOS, { error: 'Elegí quién se la queda' }),
     costo: plata.optional(),
     fecha,
   }),

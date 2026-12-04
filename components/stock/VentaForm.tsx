@@ -39,6 +39,9 @@ export default function VentaForm({
   )
   // Qué unidad: undefined = sin elegir, null = una sin detalle, string = la del detalle con ese id
   const [unidad, setUnidad] = useState<string | null | undefined>(senada ? senada.detalleId : undefined)
+  // En "venta": ¿se vendió o se la queda uno de los socios?
+  const [queda, setQueda] = useState(false)
+  const propia = modo === 'venta' && queda
   const [socio, setSocio] = useState<Socio | null>(null)
   const [precio, setPrecio] = useState<number | null>(senada && senada.precio > 0 ? senada.precio : null)
   const [sena, setSena] = useState<number | null>(null)
@@ -66,12 +69,25 @@ export default function VentaForm({
     setError('')
     if (!talleId) return setError(modo === 'sena' ? 'Elegí qué talle se señó.' : 'Elegí qué talle se vendió.')
     if (unidadElegida === undefined) return setError('Elegí cuál: la que tiene detalle o una sin detalle.')
-    if (!socio) return setError(modo === 'sena' ? 'Elegí quién cobró la seña.' : 'Elegí quién la vendió.')
+    if (!socio) {
+      return setError(propia ? 'Elegí quién se la queda.' : modo === 'sena' ? 'Elegí quién cobró la seña.' : 'Elegí quién la vendió.')
+    }
     const detalleId = unidadElegida
 
     let ok = false
     setGuardando(true)
-    if (modo === 'venta') {
+    if (propia) {
+      if (!costo) {
+        setGuardando(false)
+        return setError('Poné cuánto costó la malla, así se le descuenta.')
+      }
+      ok = await mutar(
+        '/ventas',
+        'POST',
+        { tipo: 'propia', mallaId: malla.id, talleId, detalleId, socio, costo, fecha },
+        `${socio} se la queda · se le descuentan ${pesos(costo)}`
+      )
+    } else if (modo === 'venta') {
       if (!precio) {
         setGuardando(false)
         return setError('Poné a cuánto se vendió.')
@@ -83,6 +99,10 @@ export default function VentaForm({
         `Vendida por ${socio} 🎉`
       )
     } else if (modo === 'sena') {
+      if (!cliente.trim()) {
+        setGuardando(false)
+        return setError('Poné quién la señó.')
+      }
       if (!sena) {
         setGuardando(false)
         return setError('Poné cuánto salió la seña.')
@@ -102,10 +122,10 @@ export default function VentaForm({
           senaPor: socio,
           sena,
           precio: precio ?? undefined,
-          cliente,
+          cliente: cliente.trim(),
           fecha,
         },
-        `Señada · ${socio} cobró ${pesos(sena)}`
+        `Señada por ${cliente.trim()} · ${socio} cobró ${pesos(sena)}`
       )
     } else if (senada) {
       if (!precio) {
@@ -131,15 +151,15 @@ export default function VentaForm({
 
   return (
     <Modal
-      titulo={TITULOS[modo]}
+      titulo={propia ? 'Se la queda un socio' : TITULOS[modo]}
       onClose={onClose}
       footer={
         <>
           <Boton variante="secundario" onClick={onClose} className="ml-auto">
             Cancelar
           </Boton>
-          <Boton variante={modo === 'sena' ? 'primario' : 'venta'} onClick={confirmar} cargando={guardando}>
-            {modo === 'sena' ? 'Confirmar seña' : 'Confirmar venta'}
+          <Boton variante={modo === 'sena' || propia ? 'primario' : 'venta'} onClick={confirmar} cargando={guardando}>
+            {propia ? 'Confirmar' : modo === 'sena' ? 'Confirmar seña' : 'Confirmar venta'}
           </Boton>
         </>
       }
@@ -155,14 +175,44 @@ export default function VentaForm({
           </div>
         </div>
 
-        {error && <div className="rounded-xl bg-rose-50 text-rose-700 text-sm px-3.5 py-2.5">{error}</div>}
+        {modo === 'venta' && (
+          <div className="grid grid-cols-2 gap-1 rounded-xl bg-slate-100 p-1" role="group" aria-label="¿Qué pasó con la malla?">
+            {[
+              { v: false, label: 'Se vendió' },
+              { v: true, label: 'Me la quedo yo' },
+            ].map((o) => (
+              <button
+                key={o.label}
+                type="button"
+                aria-pressed={queda === o.v}
+                onClick={() => {
+                  setQueda(o.v)
+                  setError('')
+                }}
+                className={cx(
+                  'rounded-lg px-3 py-2 text-sm font-medium transition-colors',
+                  queda === o.v ? 'bg-white text-slate-900 shadow-sm' : 'text-slate-500 hover:text-slate-800'
+                )}
+              >
+                {o.label}
+              </button>
+            ))}
+          </div>
+        )}
 
+        {error && <div className="rounded-xl bg-rose-50 text-rose-700 text-sm px-3.5 py-2.5">{error}</div>}
 
         {senada && (
           <div className="rounded-xl bg-violet-50 px-4 py-3 text-sm text-violet-900">
             <p>
-              Seña de <strong>{pesos(senada.sena)}</strong>, la cobró <strong>{senada.senaPor ?? senada.vendedor}</strong>
-              {senada.cliente && <> · para {senada.cliente}</>}
+              Seña de <strong>{pesos(senada.sena)}</strong>
+              {senada.cliente && (
+                <>
+                  {' '}
+                  que dejó <strong>{senada.cliente}</strong>
+                </>
+              )}
+              , la cobró <strong>{senada.senaPor ?? senada.vendedor}</strong>
             </p>
             {senada.precio > 0 && <p className="text-xs mt-0.5">Precio acordado: {pesos(senada.precio)}</p>}
           </div>
@@ -262,14 +312,20 @@ export default function VentaForm({
             <TriangleAlert size={16} className="mt-0.5 shrink-0 text-orange-600" />
             <p>
               <strong>Ojo, esta tiene un detalle</strong>
-              {detalleElegido.nota ? `: ${detalleElegido.nota}` : ''}. Avisale a quien la compra.
+              {detalleElegido.nota ? `: ${detalleElegido.nota}` : ''}.{!propia && ' Avisale a quien la compra.'}
             </p>
           </div>
         )}
 
         <div>
           <span className="block text-sm font-medium text-slate-700 mb-1.5">
-            {modo === 'sena' ? '¿Quién cobró la seña?' : modo === 'completar' ? '¿Quién la vendió? (cobró el resto)' : '¿Quién la vendió?'}{' '}
+            {propia
+              ? '¿Quién se la queda?'
+              : modo === 'sena'
+                ? '¿Quién cobró la seña?'
+                : modo === 'completar'
+                  ? '¿Quién la vendió? (cobró el resto)'
+                  : '¿Quién la vendió?'}{' '}
             <span className="text-rose-500">*</span>
           </span>
           <div className="grid grid-cols-2 gap-2">
@@ -291,25 +347,45 @@ export default function VentaForm({
           </div>
         </div>
 
-        {modo === 'sena' ? (
+        {propia ? (
           <>
-            <div className="grid grid-cols-2 gap-3">
-              <Campo label="¿Cuánto salió la seña?">{(id) => <PesosInput id={id} value={sena} onChange={setSena} />}</Campo>
-              <Campo label={<>Precio total <span className="text-slate-400 font-normal">(opcional)</span></>}>
-                {(id) => <PesosInput id={id} value={precio} onChange={setPrecio} placeholder="Acordado" />}
-              </Campo>
+            <Campo label="¿Cuánto costó?">{(id) => <PesosInput id={id} value={costo} onChange={setCosto} />}</Campo>
+            {costoCambio && <p className="-mt-3 text-xs text-slate-500">El costo nuevo se guarda en la malla.</p>}
+            <div className="rounded-xl bg-amber-50 px-4 py-3 text-sm text-amber-950">
+              <p>
+                No entra plata: cuenta al costo. A <strong>{socio ?? 'quien se la queda'}</strong> se le{' '}
+                {costo ? (
+                  <>
+                    descuentan <strong className="tabular-nums">{pesos(costo)}</strong>
+                  </>
+                ) : (
+                  'descuenta lo que costó'
+                )}{' '}
+                de lo que se lleva.
+              </p>
+              <p className="mt-0.5 text-xs text-amber-800">La tanda no gana ni pierde con esta malla.</p>
             </div>
-            <Campo label={<>¿Para quién? <span className="text-slate-400 font-normal">(opcional)</span></>}>
+          </>
+        ) : modo === 'sena' ? (
+          <>
+            <Campo label={<>¿Quién la señó? <span className="text-rose-500">*</span></>}>
               {(id) => (
                 <input
                   id={id}
                   className={inputCls}
                   value={cliente}
                   onChange={(e) => setCliente(e.target.value)}
-                  placeholder="Nombre o Instagram de quien la señó"
+                  placeholder="Nombre o Instagram"
+                  maxLength={80}
                 />
               )}
             </Campo>
+            <div className="grid grid-cols-2 gap-3">
+              <Campo label="¿Cuánto salió la seña?">{(id) => <PesosInput id={id} value={sena} onChange={setSena} />}</Campo>
+              <Campo label={<>Precio total <span className="text-slate-400 font-normal">(opcional)</span></>}>
+                {(id) => <PesosInput id={id} value={precio} onChange={setPrecio} placeholder="Acordado" />}
+              </Campo>
+            </div>
             <div className="flex items-center justify-between rounded-xl bg-slate-50 px-4 py-3">
               <span className="text-sm text-slate-600">
                 Suma a la ganancia

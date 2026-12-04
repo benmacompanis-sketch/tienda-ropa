@@ -10,7 +10,9 @@ export async function PATCH(request: Request, ctx: RouteContext<'/api/stock/vent
     await prisma.$transaction(async (tx) => {
       const sena = await tx.stockVenta.findUnique({ where: { id }, include: { malla: true } })
       if (!sena) throw new ErrorStock('Esa seña ya no existe (¿la cancelaron?)', 404)
-      if (sena.estado !== 'senada') throw new ErrorStock('Esa malla ya figura como vendida')
+      if (sena.estado !== 'senada') {
+        throw new ErrorStock(sena.estado === 'propia' ? 'Esa malla se la quedó un socio' : 'Esa malla ya figura como vendida')
+      }
       if (data.precio < sena.sena) throw new ErrorStock('El precio total no puede ser menor que la seña')
 
       if (data.costo !== undefined && data.costo !== sena.malla.costo) {
@@ -24,7 +26,7 @@ export async function PATCH(request: Request, ctx: RouteContext<'/api/stock/vent
   })
 }
 
-// Borrar una venta o cancelar una seña: la unidad vuelve al stock
+// Borrar una venta, cancelar una seña o deshacer una que se quedó un socio: la unidad vuelve al stock
 export async function DELETE(request: Request, ctx: RouteContext<'/api/stock/ventas/[id]'>) {
   return responder(request, async () => {
     const { id } = await ctx.params

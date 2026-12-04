@@ -6,23 +6,30 @@ export default function TotalGeneral({ tandas, onElegir }: { tandas: Tanda[]; on
   const filas = tandas.map((t) => ({ tanda: t, s: tandaStats(t), a: analisisTanda(t) }))
   const gasto = filas.reduce((a, f) => a + f.s.gastoTotal, 0)
   const recaudado = filas.reduce((a, f) => a + f.s.recaudado, 0)
-  const ganancia = recaudado - gasto
+  // Incluye al costo las que se quedaron los socios
+  const ganancia = filas.reduce((a, f) => a + f.s.gananciaNeta, 0)
   const unidades = filas.reduce((a, f) => a + f.s.unidades, 0)
   const vendidas = filas.reduce((a, f) => a + f.s.vendidas, 0)
+  const propias = filas.reduce((a, f) => a + f.s.propias, 0)
+  const valorPropias = filas.reduce((a, f) => a + f.s.valorPropias, 0)
 
   const socios = SOCIOS.map((nombre) => {
     let aporte = 0
     let parte = 0
     let cobrado = 0
     let n = 0
+    let propiasSocio = 0
+    let descuento = 0
     for (const f of filas) {
       const p = f.s.socios.find((x) => x.nombre === nombre)!
       aporte += p.aporte
       parte += p.parteGanancia
       cobrado += p.cobrado
       n += p.vendidas
+      propiasSocio += p.propias
+      descuento += p.descuento
     }
-    return { nombre, aporte, parte, seLleva: aporte + parte, cobrado, n }
+    return { nombre, aporte, parte, propias: propiasSocio, descuento, seLleva: aporte + parte - descuento, cobrado, n }
   })
 
   return (
@@ -31,6 +38,7 @@ export default function TotalGeneral({ tandas, onElegir }: { tandas: Tanda[]; on
         <h2 className="font-semibold text-slate-900">Todas las tandas</h2>
         <p className="text-xs text-slate-500 mb-3">
           {vendidas} de {unidades} mallas vendidas
+          {propias > 0 && ` · ${propias} ${propias === 1 ? 'se la quedó un socio' : 'se las quedaron ustedes'}`}
         </p>
         <div className="overflow-x-auto -mx-4 px-4 sm:mx-0 sm:px-0">
           <table className="w-full text-sm tabular-nums">
@@ -69,6 +77,12 @@ export default function TotalGeneral({ tandas, onElegir }: { tandas: Tanda[]; on
             </tfoot>
           </table>
         </div>
+        {propias > 0 && (
+          <p className="mt-2 text-xs text-slate-500">
+            La ganancia cuenta al costo ({pesos(valorPropias)}) las que se quedaron ustedes: se le descuenta a cada uno de lo que se
+            lleva.
+          </p>
+        )}
       </section>
 
       <section className="rounded-2xl border border-slate-200 bg-white p-4 sm:p-5">
@@ -114,6 +128,14 @@ export default function TotalGeneral({ tandas, onElegir }: { tandas: Tanda[]; on
                   <dt className="text-slate-500">Ganancia</dt>
                   <dd className={cx('font-medium', colorPlata(p.parte))}>{pesosConSigno(p.parte)}</dd>
                 </div>
+                {p.descuento > 0 && (
+                  <div className="flex justify-between gap-2 text-amber-800">
+                    <dt>
+                      Se quedó {p.propias} {p.propias === 1 ? 'malla' : 'mallas'}
+                    </dt>
+                    <dd className="font-medium">−{pesos(p.descuento)}</dd>
+                  </div>
+                )}
                 <div className="flex justify-between gap-2 border-t border-slate-200 pt-1 text-sm">
                   <dt className="font-medium text-slate-700">Se lleva</dt>
                   <dd className="font-bold">{pesos(p.seLleva)}</dd>
