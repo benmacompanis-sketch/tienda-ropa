@@ -1,10 +1,8 @@
 'use client'
 import { useState } from 'react'
-import { useRouter } from 'next/navigation'
 import { Loader2, Store } from 'lucide-react'
 
 export default function AdminLoginPage() {
-  const router = useRouter()
   const [form, setForm] = useState({ email: '', password: '' })
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState('')
@@ -27,7 +25,9 @@ export default function AdminLoginPage() {
         return
       }
 
-      router.push('/admin/dashboard')
+      // Navegación completa: con router.push queda cacheada la redirección al login
+      // que se precargó antes de iniciar sesión, y no pasa nada al tocar "Ingresar".
+      window.location.assign('/admin/dashboard')
     } catch {
       setError('Error de conexión')
     } finally {

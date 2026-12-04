@@ -18,7 +18,7 @@ type Product = {
   originalPrice?: number | null
   promoType?: string | null
   images: string[]
-  colors?: ProductColor[]
+  colors?: unknown // viene de Prisma como JSON
   category: string
   sizes: string[]
 }
@@ -31,7 +31,7 @@ export default function ProductCard({ product }: { product: Product }) {
     ? Math.round((1 - product.price / product.originalPrice) * 100)
     : null
 
-  const colors = product.colors ?? []
+  const colors = Array.isArray(product.colors) ? (product.colors as ProductColor[]) : []
   const promoBadge = product.promoType ? PROMO_BADGE[product.promoType] : null
 
   return (

@@ -34,3 +34,12 @@ You can check out [the Next.js GitHub repository](https://github.com/vercel/next
 The easiest way to deploy your Next.js app is to use the [Vercel Platform](https://vercel.com/new?utm_medium=default-template&filter=next.js&utm_source=create-next-app&utm_campaign=create-next-app-readme) from the creators of Next.js.
 
 Check out our [Next.js deployment documentation](https://nextjs.org/docs/app/building-your-application/deploying) for more details.
+
+## Controlador de stock de mallas
+
+Página privada para cargar las mallas de cada tanda, marcar ventas y ver ganancias y reparto entre los cuatro socios.
+
+- **Link**: entrá al panel (`/admin`) → **Stock mallas** y copiá el link (`/stock/<clave>`). Cualquiera que lo tenga puede ver y modificar todo, sin usuario. Si se filtra, tocá **Generar link nuevo**.
+- **Tablas**: se crean solas la primera vez que se usa (también está la migración `20261204120000_stock_mallas`).
+- **Fotos y videos**: se suben directo del navegador a Cloudinary (usa `CLOUDINARY_CLOUD_NAME`, `CLOUDINARY_API_KEY` y `CLOUDINARY_API_SECRET`). Máximo 100 MB por video.
+- **Cuentas**: ganancia neta = recaudado − gasto total (si no cargan el gasto total, se usa costo de las mallas + envío). Se reparte en 4 partes iguales; "se lleva" = lo que puso + su parte.
