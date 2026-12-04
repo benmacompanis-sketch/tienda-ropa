@@ -14,7 +14,7 @@ import VentasLista from './VentasLista'
 import { Chip, Toast, colorPlata, cx, inputCls, useToast } from './ui'
 
 type Tab = 'mallas' | 'cuentas' | 'ventas'
-type Filtro = 'todas' | 'stock' | 'senadas' | 'vendidas'
+type Filtro = 'todas' | 'stock' | 'senadas' | 'vendidas' | 'detalle'
 type ModalState =
   | { tipo: 'detalle'; mallaId: string }
   | { tipo: 'malla'; mallaId?: string }
@@ -122,11 +122,14 @@ export default function StockApp({ clave, inicial }: { clave: string; inicial: S
         if (filtro === 'stock' && s.disponibles === 0) return false
         if (filtro === 'senadas' && s.senadas === 0) return false
         if (filtro === 'vendidas' && s.vendidas === 0) return false
+        if (filtro === 'detalle' && !m.conDetalle) return false
         if (!q) return true
         return m.nombre.toLowerCase().includes(q) || m.talles.some((t) => t.talle.toLowerCase() === q)
       })
       .sort((a, b) => Number(a.s.disponibles === 0) - Number(b.s.disponibles === 0))
   }, [tanda, busqueda, filtro])
+
+  const conDetalle = tanda ? tanda.mallas.filter((m) => m.conDetalle).length : 0
 
   const cerrarModal = useCallback(() => setModal(null), [])
   const completar = (v: Venta) => setModal({ tipo: 'venta', mallaId: v.mallaId, modo: 'completar', ventaId: v.id })
@@ -285,6 +288,11 @@ export default function StockApp({ clave, inicial }: { clave: string; inicial: S
                         <Chip activo={filtro === 'vendidas'} onClick={() => setFiltro('vendidas')}>
                           Vendidas ({stats.vendidas})
                         </Chip>
+                        {conDetalle > 0 && (
+                          <Chip activo={filtro === 'detalle'} onClick={() => setFiltro('detalle')}>
+                            Con detalle ({conDetalle})
+                          </Chip>
+                        )}
                       </div>
                     </div>
                   )}
@@ -297,7 +305,7 @@ export default function StockApp({ clave, inicial }: { clave: string; inicial: S
                   ) : mallas.length === 0 ? (
                     <p className="py-10 text-center text-sm text-slate-500">No hay mallas que coincidan.</p>
                   ) : (
-                    <div className="grid gap-3 sm:grid-cols-2">
+                    <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
                       {mallas.map(({ m }) => (
                         <MallaCard
                           key={m.id}

@@ -1,10 +1,10 @@
 'use client'
 import { useState } from 'react'
-import { Pencil } from 'lucide-react'
+import { Pencil, TriangleAlert } from 'lucide-react'
 import { mallaStats, pesos, pesosConSigno, type Malla, type Venta } from '@/lib/stock/shared'
-import { Miniatura, Visor, mediaDe } from './Media'
+import { Miniatura, Visor, mediaDe, type ItemMedia } from './Media'
 import { Boton, Modal, colorPlata, cx } from './ui'
-import { EstadoBadge, TalleTexto } from './MallaCard'
+import { DetalleBadge, EstadoBadge, TalleTexto } from './MallaCard'
 import VentaFila from './VentaFila'
 
 function cm(n: number | null) {
@@ -26,15 +26,21 @@ export default function MallaDetalle({
   onSenar: () => void
   onCompletar: (senada: Venta) => void
 }) {
-  const [visor, setVisor] = useState<number | null>(null)
+  const [visor, setVisor] = useState<{ items: ItemMedia[]; inicio: number } | null>(null)
   const media = mediaDe(malla)
+  const mediaDetalle = mediaDe({ fotos: malla.detalleFotos, videos: malla.detalleVideos })
   const s = mallaStats(malla)
   const hayMedidas = malla.talles.some((t) => t.largo !== null || t.cintura !== null || t.botamanga !== null)
 
   return (
     <Modal
       titulo={malla.nombre}
-      subtitulo={<EstadoBadge stats={s} />}
+      subtitulo={
+        <span className="flex flex-wrap gap-1.5">
+          <EstadoBadge stats={s} />
+          {malla.conDetalle && <DetalleBadge />}
+        </span>
+      }
       onClose={onClose}
       cerrarAlTocarFuera
       ancho="sm:max-w-2xl"
@@ -63,7 +69,7 @@ export default function MallaDetalle({
               <button
                 key={item.url}
                 type="button"
-                onClick={() => setVisor(i)}
+                onClick={() => setVisor({ items: media, inicio: i })}
                 className="snap-start shrink-0 w-40 h-40 sm:w-48 sm:h-48"
               >
                 <Miniatura item={item} lado={480} className="w-full h-full rounded-2xl" />
@@ -72,6 +78,34 @@ export default function MallaDetalle({
           </div>
         ) : (
           <p className="text-sm text-slate-400">Sin fotos ni videos. Agregalos desde “Editar”.</p>
+        )}
+
+        {malla.conDetalle && (
+          <section className="rounded-2xl border border-dashed border-orange-300 bg-orange-50 p-3.5">
+            <h3 className="flex items-center gap-1.5 text-sm font-semibold text-orange-800">
+              <TriangleAlert size={15} /> Tiene un detalle
+            </h3>
+            {malla.detalleNota ? (
+              <p className="mt-1 whitespace-pre-line text-sm text-orange-950">{malla.detalleNota}</p>
+            ) : (
+              <p className="mt-1 text-sm text-orange-700/80">No se describió cuál es.</p>
+            )}
+            {mediaDetalle.length > 0 && (
+              <div className="mt-2.5 flex gap-2 overflow-x-auto pb-1">
+                {mediaDetalle.map((item, i) => (
+                  <button
+                    key={item.url}
+                    type="button"
+                    onClick={() => setVisor({ items: mediaDetalle, inicio: i })}
+                    className="h-24 w-24 shrink-0"
+                    aria-label="Ver foto del detalle"
+                  >
+                    <Miniatura item={item} lado={240} className="h-full w-full rounded-xl ring-1 ring-orange-200" />
+                  </button>
+                ))}
+              </div>
+            )}
+          </section>
         )}
 
         <div className="grid grid-cols-3 gap-2 text-center">
@@ -154,7 +188,7 @@ export default function MallaDetalle({
         )}
       </div>
 
-      {visor !== null && <Visor items={media} inicio={visor} onClose={() => setVisor(null)} />}
+      {visor && <Visor items={visor.items} inicio={visor.inicio} onClose={() => setVisor(null)} />}
     </Modal>
   )
 }

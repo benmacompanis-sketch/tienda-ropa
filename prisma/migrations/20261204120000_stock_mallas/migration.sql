@@ -29,6 +29,10 @@ CREATE TABLE IF NOT EXISTS "StockMalla" (
     "videos" TEXT[],
     "talles" JSONB NOT NULL DEFAULT '[]',
     "notas" TEXT NOT NULL DEFAULT '',
+    "conDetalle" BOOLEAN NOT NULL DEFAULT false,
+    "detalleNota" TEXT NOT NULL DEFAULT '',
+    "detalleFotos" TEXT[] DEFAULT ARRAY[]::TEXT[],
+    "detalleVideos" TEXT[] DEFAULT ARRAY[]::TEXT[],
     "createdAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
     "updatedAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
     CONSTRAINT "StockMalla_pkey" PRIMARY KEY ("id"),
@@ -52,7 +56,11 @@ CREATE TABLE IF NOT EXISTS "StockVenta" (
     CONSTRAINT "StockVenta_mallaId_fkey" FOREIGN KEY ("mallaId") REFERENCES "StockMalla"("id") ON DELETE CASCADE ON UPDATE CASCADE
 );
 
--- Señas (por si la tabla ya existía sin estas columnas)
+-- Detalles y señas (por si las tablas ya existían sin estas columnas)
+ALTER TABLE "StockMalla" ADD COLUMN IF NOT EXISTS "conDetalle" BOOLEAN NOT NULL DEFAULT false;
+ALTER TABLE "StockMalla" ADD COLUMN IF NOT EXISTS "detalleNota" TEXT NOT NULL DEFAULT '';
+ALTER TABLE "StockMalla" ADD COLUMN IF NOT EXISTS "detalleFotos" TEXT[] DEFAULT ARRAY[]::TEXT[];
+ALTER TABLE "StockMalla" ADD COLUMN IF NOT EXISTS "detalleVideos" TEXT[] DEFAULT ARRAY[]::TEXT[];
 ALTER TABLE "StockVenta" ADD COLUMN IF NOT EXISTS "estado" TEXT NOT NULL DEFAULT 'vendida';
 ALTER TABLE "StockVenta" ADD COLUMN IF NOT EXISTS "sena" DOUBLE PRECISION NOT NULL DEFAULT 0;
 ALTER TABLE "StockVenta" ADD COLUMN IF NOT EXISTS "senaPor" TEXT;

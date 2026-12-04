@@ -45,6 +45,10 @@ const DDL = [
     "videos" TEXT[],
     "talles" JSONB NOT NULL DEFAULT '[]',
     "notas" TEXT NOT NULL DEFAULT '',
+    "conDetalle" BOOLEAN NOT NULL DEFAULT false,
+    "detalleNota" TEXT NOT NULL DEFAULT '',
+    "detalleFotos" TEXT[] DEFAULT ARRAY[]::TEXT[],
+    "detalleVideos" TEXT[] DEFAULT ARRAY[]::TEXT[],
     "createdAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
     "updatedAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
     CONSTRAINT "StockMalla_pkey" PRIMARY KEY ("id"),
@@ -66,7 +70,11 @@ const DDL = [
     CONSTRAINT "StockVenta_pkey" PRIMARY KEY ("id"),
     CONSTRAINT "StockVenta_mallaId_fkey" FOREIGN KEY ("mallaId") REFERENCES "StockMalla"("id") ON DELETE CASCADE ON UPDATE CASCADE
   )`,
-  // Señas (por si la tabla ya existía sin estas columnas)
+  // Detalles y señas (por si las tablas ya existían sin estas columnas)
+  `ALTER TABLE "StockMalla" ADD COLUMN IF NOT EXISTS "conDetalle" BOOLEAN NOT NULL DEFAULT false`,
+  `ALTER TABLE "StockMalla" ADD COLUMN IF NOT EXISTS "detalleNota" TEXT NOT NULL DEFAULT ''`,
+  `ALTER TABLE "StockMalla" ADD COLUMN IF NOT EXISTS "detalleFotos" TEXT[] DEFAULT ARRAY[]::TEXT[]`,
+  `ALTER TABLE "StockMalla" ADD COLUMN IF NOT EXISTS "detalleVideos" TEXT[] DEFAULT ARRAY[]::TEXT[]`,
   `ALTER TABLE "StockVenta" ADD COLUMN IF NOT EXISTS "estado" TEXT NOT NULL DEFAULT 'vendida'`,
   `ALTER TABLE "StockVenta" ADD COLUMN IF NOT EXISTS "sena" DOUBLE PRECISION NOT NULL DEFAULT 0`,
   `ALTER TABLE "StockVenta" ADD COLUMN IF NOT EXISTS "senaPor" TEXT`,
@@ -188,6 +196,10 @@ export async function getStockData(): Promise<StockData> {
             videos: m.videos,
             talles: normalizarTalles(m.talles),
             notas: m.notas,
+            conDetalle: m.conDetalle,
+            detalleNota: m.detalleNota,
+            detalleFotos: m.detalleFotos ?? [],
+            detalleVideos: m.detalleVideos ?? [],
             createdAt: m.createdAt.toISOString(),
             ventas: m.ventas.map(
               (v): Venta => ({
@@ -244,6 +256,10 @@ export const mallaSchema = z.object({
   videos: z.array(urlCloudinary).max(10),
   talles: z.array(talleSchema).min(1, 'Agregá al menos un talle').max(30),
   notas: z.string().max(2000).default(''),
+  conDetalle: z.boolean().default(false),
+  detalleNota: z.string().trim().max(2000).default(''),
+  detalleFotos: z.array(urlCloudinary).max(20).default([]),
+  detalleVideos: z.array(urlCloudinary).max(10).default([]),
 })
 
 const fecha = z.string().max(10).optional()

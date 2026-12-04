@@ -96,6 +96,11 @@ model StockMalla {
   videos    String[]
   talles    Json         @default("[]")
   notas     String       @default("")
+  // Detalle / falla (mancha, hilo suelto…) con sus propias fotos y videos
+  conDetalle    Boolean  @default(false)
+  detalleNota   String   @default("")
+  detalleFotos  String[] @default([])
+  detalleVideos String[] @default([])
   createdAt DateTime     @default(now())
   updatedAt DateTime     @updatedAt
   tanda     StockTanda   @relation(fields: [tandaId], references: [id], onDelete: Cascade)

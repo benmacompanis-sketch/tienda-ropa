@@ -1,5 +1,6 @@
 'use client'
 import { useState } from 'react'
+import { TriangleAlert } from 'lucide-react'
 import { SOCIOS, mallaStats, pesos, pesosConSigno, type Malla, type Socio, type Venta } from '@/lib/stock/shared'
 import { useStock } from './contexto'
 import { Miniatura, mediaDe } from './Media'
@@ -45,6 +46,11 @@ export default function VentaForm({
   const [error, setError] = useState('')
   const [guardando, setGuardando] = useState(false)
 
+  // No hay precio fijo por malla: cada venta tiene el suyo. Los anteriores se muestran de referencia.
+  const anteriores = malla.ventas
+    .filter((v) => v.estado === 'vendida')
+    .sort((a, b) => b.fecha.localeCompare(a.fecha))
+    .slice(0, 6)
   const ganancia = precio !== null ? precio - (costo ?? 0) : null
   const pagoSena = senada?.sena ?? 0
   const costoCambio = modo !== 'sena' && costo !== (malla.costo > 0 ? malla.costo : null)
@@ -131,6 +137,16 @@ export default function VentaForm({
         </div>
 
         {error && <div className="rounded-xl bg-rose-50 text-rose-700 text-sm px-3.5 py-2.5">{error}</div>}
+
+        {malla.conDetalle && (
+          <div className="flex gap-2 rounded-xl border border-dashed border-orange-300 bg-orange-50 px-3.5 py-2.5 text-sm text-orange-900">
+            <TriangleAlert size={16} className="mt-0.5 shrink-0 text-orange-600" />
+            <p>
+              <strong>Ojo, tiene un detalle</strong>
+              {malla.detalleNota ? `: ${malla.detalleNota}` : ''}. Avisale a quien la compra.
+            </p>
+          </div>
+        )}
 
         {senada && (
           <div className="rounded-xl bg-violet-50 px-4 py-3 text-sm text-violet-900">
@@ -235,6 +251,30 @@ export default function VentaForm({
               <Campo label="¿Cuánto se compró?">{(id) => <PesosInput id={id} value={costo} onChange={setCosto} />}</Campo>
             </div>
             {costoCambio && <p className="-mt-3 text-xs text-slate-500">El costo nuevo se guarda en la malla.</p>}
+            {anteriores.length > 0 && (
+              <div className="-mt-2">
+                <p className="text-xs text-slate-500">
+                  Cada venta lleva su precio. Antes se vendió a <span className="text-slate-400">(tocá uno para repetirlo)</span>:
+                </p>
+                <div className="mt-1.5 flex flex-wrap gap-1.5">
+                  {anteriores.map((v) => (
+                    <button
+                      key={v.id}
+                      type="button"
+                      onClick={() => setPrecio(v.precio)}
+                      className={cx(
+                        'rounded-lg border px-2 py-1 text-xs tabular-nums transition-colors',
+                        precio === v.precio
+                          ? 'border-cyan-500 bg-cyan-50 text-cyan-800'
+                          : 'border-slate-200 bg-white text-slate-600 hover:border-slate-400'
+                      )}
+                    >
+                      <span className="font-semibold">{pesos(v.precio)}</span> · {v.talle} · {v.vendedor}
+                    </button>
+                  ))}
+                </div>
+              </div>
+            )}
 
             <div className="rounded-xl bg-slate-50 px-4 py-3">
               <div className="flex items-center justify-between">

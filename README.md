@@ -44,3 +44,5 @@ Página privada para cargar las mallas de cada tanda, marcar ventas y ver gananc
 - **Fotos y videos**: se suben directo del navegador a Cloudinary (usa `CLOUDINARY_CLOUD_NAME`, `CLOUDINARY_API_KEY` y `CLOUDINARY_API_SECRET`). Máximo 100 MB por video.
 - **Cuentas**: ganancia neta = recaudado − gasto total (si no cargan el gasto total, se usa costo de las mallas + envío). Se reparte en 4 partes iguales; "se lleva" = lo que puso + su parte.
 - **Señas**: una malla señada queda reservada (no se puede vender a otro). La seña cuenta como plata cobrada por quien la cobró y suma a la ganancia; al completar la venta se carga el precio total y la seña ya queda descontada de lo que falta cobrar.
+- **Precios**: no hay precio fijo por malla; cada venta guarda el suyo (al vender se muestran los precios anteriores de referencia).
+- **Detalles**: si una malla tiene alguna falla se marca "con detalle", con descripción y fotos/videos propios. Aparece en naranja con borde punteado y hay un filtro "Con detalle".

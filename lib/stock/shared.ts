@@ -74,6 +74,11 @@ export type Malla = {
   videos: string[]
   talles: Talle[]
   notas: string
+  /** Tiene algún detalle o falla (se muestra en otro color) */
+  conDetalle: boolean
+  detalleNota: string
+  detalleFotos: string[]
+  detalleVideos: string[]
   createdAt: string
   ventas: Venta[]
 }

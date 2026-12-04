@@ -1,6 +1,6 @@
 'use client'
 import { useMemo, useRef, useState } from 'react'
-import { ImagePlus, Loader2, Minus, Plus, Star, Trash2, X } from 'lucide-react'
+import { ImagePlus, Loader2, Minus, Plus, Star, Trash2, TriangleAlert, X } from 'lucide-react'
 import {
   CALCES,
   CALCE_LABEL,
@@ -13,7 +13,7 @@ import {
   type Tanda,
 } from '@/lib/stock/shared'
 import { useStock } from './contexto'
-import { Miniatura, Visor, type ItemMedia } from './Media'
+import { Miniatura, Visor, mediaDe, type ItemMedia } from './Media'
 import { subirArchivo, tipoDeArchivo } from './cloudinary'
 import { Boton, Campo, DecimalInput, Modal, PesosInput, aNumero, cx, deNumero, inputCls, nuevoId } from './ui'
 
@@ -28,10 +28,100 @@ type TalleForm = {
   botamanga: string
 }
 
-type Subida = { id: string; nombre: string; tipo: 'foto' | 'video'; pct: number }
+type Grupo = 'malla' | 'detalle'
+type Subida = { id: string; grupo: Grupo; nombre: string; tipo: 'foto' | 'video'; pct: number }
 
 function talleVacio(): TalleForm {
   return { id: nuevoId(), talle: '', cantidad: 1, calce: 'normal', calzaComo: '', largo: '', cintura: '', botamanga: '' }
+}
+
+/** Grilla de fotos y videos: ver, quitar, subir y (opcional) elegir portada. */
+function Galeria({
+  items,
+  subidas,
+  onSubir,
+  onQuitar,
+  onVer,
+  onPortada,
+  detalle = false,
+}: {
+  items: ItemMedia[]
+  subidas: Subida[]
+  onSubir: (files: FileList | null) => void
+  onQuitar: (item: ItemMedia) => void
+  onVer: (i: number) => void
+  /** Si se pasa, cada foto tiene una ⭐ para usarla de portada (la primera es la portada) */
+  onPortada?: (url: string) => void
+  detalle?: boolean
+}) {
+  const fileRef = useRef<HTMLInputElement>(null)
+  return (
+    <>
+      <div className="grid grid-cols-4 sm:grid-cols-6 gap-2">
+        {items.map((item, i) => (
+          <div key={item.url} className="relative aspect-square">
+            <button type="button" onClick={() => onVer(i)} className="block w-full h-full">
+              <Miniatura item={item} lado={200} className="w-full h-full rounded-xl" />
+            </button>
+            <button
+              type="button"
+              onClick={() => onQuitar(item)}
+              className="absolute -top-1.5 -right-1.5 rounded-full bg-rose-500 text-white p-0.5 shadow"
+              aria-label="Quitar"
+            >
+              <X size={14} />
+            </button>
+            {item.tipo === 'foto' && onPortada && (
+              <button
+                type="button"
+                onClick={() => onPortada(item.url)}
+                className={cx(
+                  'absolute bottom-1 left-1 rounded-full p-1 shadow',
+                  i === 0 ? 'bg-amber-400 text-white' : 'bg-white/90 text-slate-400 hover:text-amber-500'
+                )}
+                aria-label="Usar de portada"
+              >
+                <Star size={12} fill={i === 0 ? 'currentColor' : 'none'} />
+              </button>
+            )}
+          </div>
+        ))}
+        {subidas.map((s) => (
+          <div
+            key={s.id}
+            className="aspect-square rounded-xl bg-slate-100 flex flex-col items-center justify-center text-slate-500 text-xs gap-1"
+          >
+            <Loader2 size={18} className="animate-spin" />
+            {s.pct}%
+          </div>
+        ))}
+        <button
+          type="button"
+          onClick={() => fileRef.current?.click()}
+          className={cx(
+            'aspect-square rounded-xl border-2 border-dashed flex flex-col items-center justify-center gap-1 transition-colors',
+            detalle
+              ? 'border-orange-300 bg-white/60 text-orange-500 hover:border-orange-500 hover:text-orange-700'
+              : 'border-slate-300 text-slate-400 hover:border-cyan-500 hover:text-cyan-600'
+          )}
+        >
+          <ImagePlus size={20} />
+          <span className="text-[11px] leading-tight text-center">{detalle ? 'Subir del detalle' : 'Subir'}</span>
+        </button>
+      </div>
+      <input
+        ref={fileRef}
+        type="file"
+        accept="image/*,video/*"
+        multiple
+        className="hidden"
+        onChange={(e) => {
+          onSubir(e.target.files)
+          e.target.value = ''
+        }}
+      />
+    </>
+  )
 }
 
 export default function MallaForm({
@@ -46,7 +136,6 @@ export default function MallaForm({
   onClose: () => void
 }) {
   const { clave, mutar, avisar } = useStock()
-  const fileRef = useRef<HTMLInputElement>(null)
 
   const [nombre, setNombre] = useState(malla?.nombre ?? '')
   const [costo, setCosto] = useState<number | null>(malla ? malla.costo : null)
@@ -54,6 +143,10 @@ export default function MallaForm({
   const [fotos, setFotos] = useState<string[]>(malla?.fotos ?? [])
   const [videos, setVideos] = useState<string[]>(malla?.videos ?? [])
   const [notas, setNotas] = useState(malla?.notas ?? '')
+  const [conDetalle, setConDetalle] = useState(malla?.conDetalle ?? false)
+  const [detalleNota, setDetalleNota] = useState(malla?.detalleNota ?? '')
+  const [detalleFotos, setDetalleFotos] = useState<string[]>(malla?.detalleFotos ?? [])
+  const [detalleVideos, setDetalleVideos] = useState<string[]>(malla?.detalleVideos ?? [])
   const [talles, setTalles] = useState<TalleForm[]>(
     malla?.talles.length
       ? malla.talles.map((t) => ({
@@ -67,7 +160,7 @@ export default function MallaForm({
   const [subidas, setSubidas] = useState<Subida[]>([])
   const [guardando, setGuardando] = useState(false)
   const [error, setError] = useState('')
-  const [visor, setVisor] = useState<number | null>(null)
+  const [visor, setVisor] = useState<{ items: ItemMedia[]; inicio: number } | null>(null)
 
   const vendidasPorTalle = useMemo(() => {
     if (!malla) return {} as Record<string, number>
@@ -76,29 +169,29 @@ export default function MallaForm({
     return Object.fromEntries(Object.entries(s).map(([k, v]) => [k, v.vendidas + v.senadas]))
   }, [malla])
 
-  const media: ItemMedia[] = [
-    ...fotos.map((url) => ({ url, tipo: 'foto' as const })),
-    ...videos.map((url) => ({ url, tipo: 'video' as const })),
-  ]
+  const media = mediaDe({ fotos, videos })
+  const mediaDetalle = mediaDe({ fotos: detalleFotos, videos: detalleVideos })
   const unidades = talles.reduce((a, t) => a + t.cantidad, 0)
 
   const cambiarTalle = (id: string, cambios: Partial<TalleForm>) =>
     setTalles((ts) => ts.map((t) => (t.id === id ? { ...t, ...cambios } : t)))
 
-  const subir = (files: FileList | null) => {
+  const setters = (grupo: Grupo, tipo: 'foto' | 'video') =>
+    grupo === 'detalle' ? (tipo === 'video' ? setDetalleVideos : setDetalleFotos) : tipo === 'video' ? setVideos : setFotos
+
+  const subir = (files: FileList | null, grupo: Grupo) => {
     if (!files?.length) return
     for (const file of Array.from(files)) {
       const id = nuevoId()
-      setSubidas((s) => [...s, { id, nombre: file.name, tipo: tipoDeArchivo(file), pct: 0 }])
+      setSubidas((s) => [...s, { id, grupo, nombre: file.name, tipo: tipoDeArchivo(file), pct: 0 }])
       subirArchivo(file, clave, (pct) => setSubidas((s) => s.map((x) => (x.id === id ? { ...x, pct } : x))))
-        .then(({ url, tipo }) => (tipo === 'video' ? setVideos((v) => [...v, url]) : setFotos((f) => [...f, url])))
+        .then(({ url, tipo }) => setters(grupo, tipo)((l) => [...l, url]))
         .catch((e: Error) => avisar(e.message, 'error'))
         .finally(() => setSubidas((s) => s.filter((x) => x.id !== id)))
     }
   }
 
-  const quitarMedia = (item: ItemMedia) =>
-    item.tipo === 'video' ? setVideos((v) => v.filter((u) => u !== item.url)) : setFotos((f) => f.filter((u) => u !== item.url))
+  const quitar = (grupo: Grupo) => (item: ItemMedia) => setters(grupo, item.tipo)((l) => l.filter((u) => u !== item.url))
 
   const hacerPortada = (url: string) => setFotos((f) => [url, ...f.filter((u) => u !== url)])
 
@@ -108,6 +201,8 @@ export default function MallaForm({
     if (talles.length === 0) return setError('Agregá al menos un talle.')
     if (talles.some((t) => !t.talle.trim())) return setError('A cada talle ponele el nombre (ej: M).')
     if (subidas.length) return setError('Esperá a que terminen de subir los archivos.')
+    if (conDetalle && !detalleNota.trim() && mediaDetalle.length === 0)
+      return setError('Contá qué detalle tiene (o subí una foto del detalle).')
     for (const t of talles) {
       const v = vendidasPorTalle[t.id] ?? 0
       if (t.cantidad < v) return setError(`Del talle ${t.talle} ya hay ${v} vendidas o señadas, la cantidad no puede ser menor.`)
@@ -120,6 +215,11 @@ export default function MallaForm({
       fotos,
       videos,
       notas,
+      // Si se marcó "No", se borra lo que se haya cargado del detalle
+      conDetalle,
+      detalleNota: conDetalle ? detalleNota.trim() : '',
+      detalleFotos: conDetalle ? detalleFotos : [],
+      detalleVideos: conDetalle ? detalleVideos : [],
       talles: talles.map((t) => ({
         id: t.id,
         talle: t.talle.trim().toUpperCase(),
@@ -211,64 +311,81 @@ export default function MallaForm({
             <h3 className="text-sm font-medium text-slate-700">Fotos y videos</h3>
             {fotos.length > 1 && <span className="text-xs text-slate-400">La ⭐ es la portada</span>}
           </div>
-          <div className="grid grid-cols-4 sm:grid-cols-6 gap-2">
-            {media.map((item, i) => (
-              <div key={item.url} className="relative aspect-square">
-                <button type="button" onClick={() => setVisor(i)} className="block w-full h-full">
-                  <Miniatura item={item} lado={200} className="w-full h-full rounded-xl" />
-                </button>
-                <button
-                  type="button"
-                  onClick={() => quitarMedia(item)}
-                  className="absolute -top-1.5 -right-1.5 rounded-full bg-rose-500 text-white p-0.5 shadow"
-                  aria-label="Quitar"
-                >
-                  <X size={14} />
-                </button>
-                {item.tipo === 'foto' && fotos.length > 1 && (
-                  <button
-                    type="button"
-                    onClick={() => hacerPortada(item.url)}
-                    className={cx(
-                      'absolute bottom-1 left-1 rounded-full p-1 shadow',
-                      i === 0 ? 'bg-amber-400 text-white' : 'bg-white/90 text-slate-400 hover:text-amber-500'
-                    )}
-                    aria-label="Usar de portada"
-                  >
-                    <Star size={12} fill={i === 0 ? 'currentColor' : 'none'} />
-                  </button>
-                )}
-              </div>
-            ))}
-            {subidas.map((s) => (
-              <div
-                key={s.id}
-                className="aspect-square rounded-xl bg-slate-100 flex flex-col items-center justify-center text-slate-500 text-xs gap-1"
-              >
-                <Loader2 size={18} className="animate-spin" />
-                {s.pct}%
-              </div>
-            ))}
-            <button
-              type="button"
-              onClick={() => fileRef.current?.click()}
-              className="aspect-square rounded-xl border-2 border-dashed border-slate-300 flex flex-col items-center justify-center gap-1 text-slate-400 hover:border-cyan-500 hover:text-cyan-600 transition-colors"
-            >
-              <ImagePlus size={20} />
-              <span className="text-[11px] leading-tight text-center">Subir</span>
-            </button>
-          </div>
-          <input
-            ref={fileRef}
-            type="file"
-            accept="image/*,video/*"
-            multiple
-            className="hidden"
-            onChange={(e) => {
-              subir(e.target.files)
-              e.target.value = ''
-            }}
+          <Galeria
+            items={media}
+            subidas={subidas.filter((x) => x.grupo === 'malla')}
+            onSubir={(files) => subir(files, 'malla')}
+            onQuitar={quitar('malla')}
+            onVer={(i) => setVisor({ items: media, inicio: i })}
+            onPortada={fotos.length > 1 ? hacerPortada : undefined}
           />
+        </section>
+
+        {/* Detalle / falla */}
+        <section
+          className={cx(
+            'rounded-2xl border p-3.5 transition-colors',
+            conDetalle ? 'border-dashed border-orange-300 bg-orange-50' : 'border-slate-200'
+          )}
+        >
+          <div className="flex items-start justify-between gap-3">
+            <div>
+              <h3 className="flex items-center gap-1.5 text-sm font-medium text-slate-700">
+                <TriangleAlert size={15} className={conDetalle ? 'text-orange-600' : 'text-slate-400'} />
+                ¿Tiene algún detalle?
+              </h3>
+              <p className="mt-0.5 text-xs text-slate-500">Mancha, hilo suelto, costura floja… Se va a ver en otro color.</p>
+            </div>
+            <div className="grid shrink-0 grid-cols-2 gap-1 rounded-xl bg-slate-100 p-1" role="radiogroup" aria-label="¿Tiene algún detalle?">
+              {[false, true].map((v) => (
+                <button
+                  key={String(v)}
+                  type="button"
+                  role="radio"
+                  aria-checked={conDetalle === v}
+                  onClick={() => setConDetalle(v)}
+                  className={cx(
+                    'rounded-lg px-3 py-1.5 text-xs font-medium transition-colors',
+                    conDetalle === v
+                      ? v
+                        ? 'bg-orange-600 text-white shadow-sm'
+                        : 'bg-white text-slate-900 shadow-sm'
+                      : 'text-slate-500 hover:text-slate-800'
+                  )}
+                >
+                  {v ? 'Sí' : 'No'}
+                </button>
+              ))}
+            </div>
+          </div>
+
+          {conDetalle && (
+            <div className="mt-3 space-y-3">
+              <Campo label="¿Qué tiene?">
+                {(id) => (
+                  <textarea
+                    id={id}
+                    className={cx(inputCls, 'bg-white')}
+                    rows={2}
+                    value={detalleNota}
+                    onChange={(e) => setDetalleNota(e.target.value)}
+                    placeholder="Ej: hilo suelto en la costura de atrás, manchita en la pierna izquierda"
+                  />
+                )}
+              </Campo>
+              <div>
+                <span className="mb-1.5 block text-sm font-medium text-slate-700">Fotos y videos del detalle</span>
+                <Galeria
+                  items={mediaDetalle}
+                  subidas={subidas.filter((x) => x.grupo === 'detalle')}
+                  onSubir={(files) => subir(files, 'detalle')}
+                  onQuitar={quitar('detalle')}
+                  onVer={(i) => setVisor({ items: mediaDetalle, inicio: i })}
+                  detalle
+                />
+              </div>
+            </div>
+          )}
         </section>
 
         {/* Talles */}
@@ -420,7 +537,7 @@ export default function MallaForm({
         </Campo>
       </div>
 
-      {visor !== null && <Visor items={media} inicio={visor} onClose={() => setVisor(null)} />}
+      {visor && <Visor items={visor.items} inicio={visor.inicio} onClose={() => setVisor(null)} />}
     </Modal>
   )
 }
