@@ -40,7 +40,18 @@ export type Venta = {
   sena: number
   senaPor: Socio | null
   cliente: string
+  /** Si la unidad vendida/señada es una con detalle */
+  detalleId: string | null
   fecha: string
+}
+
+/** Una unidad con algún detalle (mancha, hilo suelto…). Cada detalle es UNA unidad de un talle. */
+export type Detalle = {
+  id: string
+  talleId: string
+  nota: string
+  fotos: string[]
+  videos: string[]
 }
 
 /** Plata que efectivamente entró por esta venta/seña. */
@@ -74,11 +85,8 @@ export type Malla = {
   videos: string[]
   talles: Talle[]
   notas: string
-  /** Tiene algún detalle o falla (se muestra en otro color) */
-  conDetalle: boolean
-  detalleNota: string
-  detalleFotos: string[]
-  detalleVideos: string[]
+  /** Unidades con detalle: de 3 M, puede que una sola tenga */
+  detalles: Detalle[]
   createdAt: string
   ventas: Venta[]
 }
@@ -90,6 +98,8 @@ export type Tanda = {
   gastoTotal: number
   aportes: Record<Socio, number>
   notas: string
+  /** Cuándo arrancó la tanda (ISO) */
+  fechaInicio: string
   createdAt: string
   mallas: Malla[]
 }
@@ -113,12 +123,63 @@ export function aportesVacios(): Record<Socio, number> {
 
 const TOLERANCIA = 1 // pesos: diferencias menores se consideran "coincide"
 
+/**
+ * Las unidades de un talle separadas: las sin detalle juntas (detalle = null) y cada una con detalle aparte.
+ */
+export type GrupoUnidades = {
+  key: string
+  talle: Talle
+  detalle: Detalle | null
+  total: number
+  vendidas: number
+  senadas: number
+  disponibles: number
+}
+
+export function gruposDe(m: Malla): GrupoUnidades[] {
+  const out: GrupoUnidades[] = []
+  for (const t of m.talles) {
+    const dets = m.detalles.filter((d) => d.talleId === t.id)
+    const ids = new Set(dets.map((d) => d.id))
+    const delTalle = m.ventas.filter((v) => v.talleId === t.id)
+    // Una venta que apunta a un detalle que ya no existe cuenta como sin detalle
+    const sin = delTalle.filter((v) => !v.detalleId || !ids.has(v.detalleId))
+    const totalSin = Math.max(0, t.cantidad - dets.length)
+    const vS = sin.filter((v) => v.estado === 'vendida').length
+    out.push({
+      key: t.id,
+      talle: t,
+      detalle: null,
+      total: totalSin,
+      vendidas: vS,
+      senadas: sin.length - vS,
+      disponibles: Math.max(0, totalSin - sin.length),
+    })
+    for (const d of dets) {
+      const suyas = delTalle.filter((v) => v.detalleId === d.id)
+      const vendida = suyas.some((v) => v.estado === 'vendida')
+      out.push({
+        key: d.id,
+        talle: t,
+        detalle: d,
+        total: 1,
+        vendidas: vendida ? 1 : 0,
+        senadas: !vendida && suyas.length ? 1 : 0,
+        disponibles: suyas.length ? 0 : 1,
+      })
+    }
+  }
+  return out
+}
+
 export type MallaStats = {
   unidades: number
   vendidas: number
   senadas: number
   disponibles: number
-  porTalle: Record<string, { vendidas: number; senadas: number; disponibles: number }>
+  /** Unidades con detalle que siguen disponibles */
+  detallesDisponibles: number
+  porTalle: Record<string, { vendidas: number; senadas: number; disponibles: number; disponiblesConDetalle: number }>
   costoTotal: number
   recaudado: number
   senas: number
@@ -133,12 +194,19 @@ export function mallaStats(m: Malla): MallaStats {
     const delTalle = m.ventas.filter((x) => x.talleId === t.id)
     const v = delTalle.filter((x) => x.estado === 'vendida').length
     const s = delTalle.length - v
-    porTalle[t.id] = { vendidas: v, senadas: s, disponibles: Math.max(0, t.cantidad - v - s) }
+    porTalle[t.id] = { vendidas: v, senadas: s, disponibles: Math.max(0, t.cantidad - v - s), disponiblesConDetalle: 0 }
     unidades += t.cantidad
   }
   const vendidas = m.ventas.filter((v) => v.estado === 'vendida').length
   const senadas = m.ventas.length - vendidas
   const disponibles = Math.max(0, unidades - vendidas - senadas)
+  let detallesDisponibles = 0
+  for (const g of gruposDe(m)) {
+    if (!g.detalle || !g.disponibles) continue
+    detallesDisponibles += 1
+    const pt = porTalle[g.talle.id]
+    if (pt) pt.disponiblesConDetalle += 1
+  }
   const estado: MallaStats['estado'] =
     unidades === 0
       ? 'sin-talles'
@@ -154,6 +222,7 @@ export function mallaStats(m: Malla): MallaStats {
     vendidas,
     senadas,
     disponibles,
+    detallesDisponibles,
     porTalle,
     costoTotal: m.costo * unidades,
     recaudado: m.ventas.reduce((a, v) => a + cobradoDe(v), 0),
@@ -332,4 +401,237 @@ export function pesosConSigno(n: number): string {
 export function porcentaje(n: number | null): string {
   if (n === null || !Number.isFinite(n)) return '—'
   return `${n > 0 ? '+' : ''}${n.toLocaleString('es-AR', { maximumFractionDigits: 1 })}%`
+}
+
+// ─── Texto para mandarle al cliente ──────────────────────────────────────────
+
+function cm(n: number | null): string | null {
+  return n === null ? null : `${n.toLocaleString('es-AR')} cm`
+}
+
+function lineaMedidas(t: Talle): string {
+  const partes = [
+    cm(t.largo) && `largo ${cm(t.largo)}`,
+    cm(t.cintura) && `cintura ${cm(t.cintura)}`,
+    cm(t.botamanga) && `botamanga ${cm(t.botamanga)}`,
+  ].filter(Boolean)
+  let txt = partes.length ? partes.join(' · ') : 'sin medidas cargadas'
+  if (t.calce !== 'normal') {
+    txt += ` (calza más ${t.calce === 'grande' ? 'grande' : 'chico'}${t.calzaComo ? `, como un ${t.calzaComo}` : ''})`
+  }
+  return txt
+}
+
+export type FiltroDetalle = 'todas' | 'con' | 'sin'
+
+/**
+ * Un mensaje listo para pegar en WhatsApp con las medidas de los talles disponibles
+ * (si no queda ninguno, de todos). Las unidades con detalle aclaran qué tienen.
+ */
+export function textoMedidas(m: Malla, filtro: { talle?: string | null; detalle?: FiltroDetalle } = {}): string {
+  const soloTalle = filtro.talle ?? null
+  const detalle = filtro.detalle ?? 'todas'
+  const grupos = gruposDe(m)
+  const hayStock = grupos.some((g) => g.disponibles > 0)
+  const lineas = [`*${m.nombre}*`]
+  for (const t of m.talles) {
+    if (soloTalle && t.talle !== soloTalle) continue
+    const delTalle = grupos.filter((g) => g.talle.id === t.id)
+    const sanas = delTalle.find((g) => !g.detalle)
+    const conDetalle =
+      detalle === 'sin' ? [] : delTalle.filter((g) => g.detalle && (!hayStock || g.disponibles > 0))
+    const haySanas = detalle !== 'con' && (sanas?.total ?? 0) > 0 && (!hayStock || (sanas?.disponibles ?? 0) > 0)
+    if (!haySanas && conDetalle.length === 0) continue
+    lineas.push(`• Talle ${t.talle}: ${lineaMedidas(t)}`)
+    for (const g of conDetalle) {
+      const nota = g.detalle!.nota.trim() || 'sin descripción'
+      lineas.push(`   ⚠️ ${haySanas ? 'También hay una' : 'La que queda tiene un'} con detalle: ${nota}`)
+    }
+  }
+  if (lineas.length === 1) lineas.push(soloTalle ? `No queda en talle ${soloTalle}.` : 'Sin talles cargados.')
+  return lineas.join('\n')
+}
+
+// ─── Fechas (en días de Argentina) ───────────────────────────────────────────
+
+const fmtDia = new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Argentina/Buenos_Aires' })
+
+/** "2026-12-04" en hora de Argentina */
+export function diaAR(fecha: string | Date = new Date()): string {
+  return fmtDia.format(typeof fecha === 'string' ? new Date(fecha) : fecha)
+}
+
+export function diasEntre(desde: string, hasta: string): number {
+  return Math.round((Date.parse(`${hasta}T00:00:00Z`) - Date.parse(`${desde}T00:00:00Z`)) / 86_400_000)
+}
+
+/** "1 día", "13,8 días"; 0 → "menos de un día" */
+export function textoDias(n: number): string {
+  if (n < 0.5) return 'menos de un día'
+  return `${n.toLocaleString('es-AR', { maximumFractionDigits: 1 })} ${n === 1 ? 'día' : 'días'}`
+}
+
+export function sumarDias(dia: string, n: number): string {
+  return new Date(Date.parse(`${dia}T00:00:00Z`) + n * 86_400_000).toISOString().slice(0, 10)
+}
+
+/** "2026-12-04" → "4/12" (o "4/12/25" si es de otro año) */
+export function diaCorto(dia: string, conAnio = false): string {
+  const [a, m, d] = dia.split('-')
+  return `${Number(d)}/${Number(m)}${conAnio ? `/${a.slice(2)}` : ''}`
+}
+
+// ─── Analíticas de una tanda ─────────────────────────────────────────────────
+
+export type PuntoSerie = { dia: string; n: number; cobrado: number; vendidas: number }
+
+export type AnalisisTanda = {
+  inicio: string
+  hoy: string
+  /** Días desde que arrancó hasta hoy (o hasta que se vendió la última) */
+  dias: number
+  terminada: boolean
+  fin: string | null
+  unidades: number
+  vendidas: number
+  senadas: number
+  pctVendido: number
+  /** Mallas vendidas por semana */
+  porSemana: number | null
+  /** A este ritmo, cuántos días faltan para venderlas todas */
+  proyeccion: { dias: number; dia: string } | null
+  /** Cuándo la plata cobrada alcanzó lo que se gastó */
+  recupero: { dia: string; dias: number } | null
+  faltaRecuperar: number
+  gastoTotal: number
+  cobrado: number
+  gananciaNeta: number
+  porcentaje: number | null
+  gananciaPorDia: number | null
+  precioPromedio: number | null
+  margenPromedio: number | null
+  diasPromedioVenta: number | null
+  masRapida: { malla: Malla; dias: number } | null
+  sinVentas: { malla: Malla; disponibles: number }[]
+  porTalle: { talle: string; unidades: number; vendidas: number; diasPromedio: number | null }[]
+  detalle: { conN: number; conPromedio: number | null; sinN: number; sinPromedio: number | null } | null
+  porSocio: { socio: Socio; vendidas: number; cobrado: number }[]
+  serie: PuntoSerie[]
+}
+
+function promedio(ns: number[]): number | null {
+  return ns.length ? ns.reduce((a, b) => a + b, 0) / ns.length : null
+}
+
+function ordenTalle(a: string, b: string): number {
+  const ia = TALLES_COMUNES.indexOf(a.toUpperCase())
+  const ib = TALLES_COMUNES.indexOf(b.toUpperCase())
+  if (ia !== -1 && ib !== -1) return ia - ib
+  if (ia !== -1) return -1
+  if (ib !== -1) return 1
+  return a.localeCompare(b, 'es', { numeric: true })
+}
+
+/** Talles de una lista de mallas, ordenados XS → XXXL y después el resto */
+export function tallesDe(mallas: Malla[]): string[] {
+  return [...new Set(mallas.flatMap((m) => m.talles.map((t) => t.talle)))].sort(ordenTalle)
+}
+
+export function analisisTanda(t: Tanda, hoy = diaAR()): AnalisisTanda {
+  const s = tandaStats(t)
+  const inicio = diaAR(t.fechaInicio)
+  const ventas = t.mallas
+    .flatMap((m) => m.ventas.map((v) => ({ v, m, dia: diaAR(v.fecha) })))
+    .sort((a, b) => a.v.fecha.localeCompare(b.v.fecha))
+  const completas = ventas.filter((x) => x.v.estado === 'vendida')
+  const diasDe = (dia: string) => Math.max(0, diasEntre(inicio, dia))
+
+  const terminada = s.unidades > 0 && s.vendidas >= s.unidades
+  const fin = terminada && completas.length ? completas[completas.length - 1].dia : null
+  const dias = Math.max(0, diasEntre(inicio, fin ?? hoy))
+
+  // Ritmo y proyección
+  const ritmoDiario = s.vendidas / Math.max(1, dias)
+  const porSemana = s.vendidas > 0 ? ritmoDiario * 7 : null
+  let proyeccion: AnalisisTanda['proyeccion'] = null
+  if (!terminada && s.vendidas > 0 && s.unidades > s.vendidas) {
+    const faltan = Math.ceil((s.unidades - s.vendidas) / ritmoDiario)
+    proyeccion = { dias: faltan, dia: sumarDias(hoy, faltan) }
+  }
+
+  // Plata cobrada día a día (las señas cuentan el día que se cobraron)
+  const serie: PuntoSerie[] = [{ dia: inicio, n: 0, cobrado: 0, vendidas: 0 }]
+  let cobrado = 0
+  let vendidas = 0
+  let recupero: AnalisisTanda['recupero'] = null
+  for (const x of ventas) {
+    cobrado += cobradoDe(x.v)
+    if (x.v.estado === 'vendida') vendidas += 1
+    const dia = x.dia < inicio ? inicio : x.dia
+    const ultimo = serie[serie.length - 1]
+    if (ultimo.dia === dia) Object.assign(ultimo, { cobrado, vendidas })
+    else serie.push({ dia, n: diasDe(dia), cobrado, vendidas })
+    if (!recupero && s.gastoTotal > 0 && cobrado >= s.gastoTotal) recupero = { dia, dias: diasDe(dia) }
+  }
+  const hasta = fin ?? hoy
+  if (serie[serie.length - 1].dia < hasta) serie.push({ dia: hasta, n: diasDe(hasta), cobrado, vendidas })
+
+  // Promedios de las ventas completas
+  const conDias = completas.map((x) => ({ ...x, dias: diasDe(x.dia) }))
+  const masRapidaX = conDias.reduce<(typeof conDias)[number] | null>((a, x) => (!a || x.dias < a.dias ? x : a), null)
+
+  const porTalleMap = new Map<string, { unidades: number; vendidas: number; dias: number[] }>()
+  for (const m of t.mallas) {
+    for (const tl of m.talles) {
+      const e = porTalleMap.get(tl.talle) ?? { unidades: 0, vendidas: 0, dias: [] }
+      e.unidades += tl.cantidad
+      porTalleMap.set(tl.talle, e)
+    }
+  }
+  for (const x of conDias) {
+    const e = porTalleMap.get(x.v.talle)
+    if (e) {
+      e.vendidas += 1
+      e.dias.push(x.dias)
+    }
+  }
+
+  const esDetalle = (x: { v: Venta; m: Malla }) => !!x.v.detalleId && x.m.detalles.some((d) => d.id === x.v.detalleId)
+  const con = completas.filter(esDetalle).map((x) => x.v.precio)
+  const sin = completas.filter((x) => !esDetalle(x)).map((x) => x.v.precio)
+
+  return {
+    inicio,
+    hoy,
+    dias,
+    terminada,
+    fin,
+    unidades: s.unidades,
+    vendidas: s.vendidas,
+    senadas: s.senadas,
+    pctVendido: s.unidades ? (s.vendidas / s.unidades) * 100 : 0,
+    porSemana,
+    proyeccion,
+    recupero,
+    faltaRecuperar: Math.max(0, s.gastoTotal - s.recaudado),
+    gastoTotal: s.gastoTotal,
+    cobrado: s.recaudado,
+    gananciaNeta: s.gananciaNeta,
+    porcentaje: s.porcentaje,
+    gananciaPorDia: completas.length ? s.gananciaNeta / Math.max(1, dias) : null,
+    precioPromedio: promedio(completas.map((x) => x.v.precio)),
+    margenPromedio: promedio(completas.map((x) => x.v.precio - x.m.costo)),
+    diasPromedioVenta: promedio(conDias.map((x) => x.dias)),
+    masRapida: masRapidaX ? { malla: masRapidaX.m, dias: masRapidaX.dias } : null,
+    sinVentas: t.mallas
+      .map((m) => ({ malla: m, st: mallaStats(m) }))
+      .filter(({ st }) => st.disponibles > 0 && st.vendidas + st.senadas === 0)
+      .map(({ malla, st }) => ({ malla, disponibles: st.disponibles })),
+    porTalle: [...porTalleMap.entries()]
+      .map(([talle, e]) => ({ talle, unidades: e.unidades, vendidas: e.vendidas, diasPromedio: promedio(e.dias) }))
+      .sort((a, b) => ordenTalle(a.talle, b.talle)),
+    detalle: con.length ? { conN: con.length, conPromedio: promedio(con), sinN: sin.length, sinPromedio: promedio(sin) } : null,
+    porSocio: s.socios.map((x) => ({ socio: x.nombre, vendidas: x.vendidas, cobrado: x.cobrado })),
+    serie,
+  }
 }

@@ -1,5 +1,5 @@
 import { prisma } from '@/lib/prisma'
-import { ErrorStock, leerBody, parsearFecha, responder, talleSchema, ventaSchema } from '@/lib/stock/server'
+import { ErrorStock, leerBody, normalizarDetalles, parsearFecha, responder, talleSchema, ventaSchema } from '@/lib/stock/server'
 
 // Registra una venta o una seña (la seña reserva la unidad hasta que se complete o se cancele).
 export async function POST(request: Request) {
@@ -15,16 +15,37 @@ export async function POST(request: Request) {
       if (!talle) throw new ErrorStock('Ese talle ya no existe en la malla')
 
       // Las señadas también ocupan stock
-      const ocupadas = malla.ventas.filter((v) => v.talleId === talle.id).length
-      if (ocupadas >= talle.cantidad) {
+      const delTalle = malla.ventas.filter((v) => v.talleId === talle.id)
+      if (delTalle.length >= talle.cantidad) {
         throw new ErrorStock(`No queda stock del talle ${talle.talle} (¿la vendió o señó alguien recién?)`)
+      }
+
+      // Cada unidad con detalle es única; las sin detalle son las que sobran del talle
+      const detalles = normalizarDetalles(malla.detalles).filter((d) => d.talleId === talle.id)
+      if (data.detalleId) {
+        if (!detalles.some((d) => d.id === data.detalleId)) throw new ErrorStock('Esa unidad con detalle ya no existe')
+        if (delTalle.some((v) => v.detalleId === data.detalleId)) {
+          throw new ErrorStock('Esa unidad con detalle ya está vendida o señada')
+        }
+      } else {
+        const ids = new Set(detalles.map((d) => d.id))
+        const ocupadasSin = delTalle.filter((v) => !v.detalleId || !ids.has(v.detalleId)).length
+        if (ocupadasSin >= talle.cantidad - detalles.length) {
+          throw new ErrorStock(`Del talle ${talle.talle} solo quedan unidades con detalle: elegí cuál.`)
+        }
       }
 
       if (data.costo !== undefined && data.costo !== malla.costo) {
         await tx.stockMalla.update({ where: { id: malla.id }, data: { costo: data.costo } })
       }
 
-      const base = { mallaId: malla.id, talleId: talle.id, talle: talle.talle, fecha: parsearFecha(data.fecha) }
+      const base = {
+        mallaId: malla.id,
+        talleId: talle.id,
+        talle: talle.talle,
+        detalleId: data.detalleId,
+        fecha: parsearFecha(data.fecha),
+      }
       if (data.tipo === 'venta') {
         await tx.stockVenta.create({
           data: { ...base, estado: 'vendida', vendedor: data.vendedor, precio: data.precio },

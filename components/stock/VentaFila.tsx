@@ -1,6 +1,6 @@
 'use client'
 import { useState } from 'react'
-import { Trash2 } from 'lucide-react'
+import { Trash2, TriangleAlert } from 'lucide-react'
 import { gananciaDe, pesos, pesosConSigno, type Malla, type Venta } from '@/lib/stock/shared'
 import { useStock } from './contexto'
 import { Miniatura, mediaDe } from './Media'
@@ -23,6 +23,7 @@ export default function VentaFila({
   const [borrando, setBorrando] = useState(false)
   const senada = v.estado === 'senada'
   const ganancia = gananciaDe(v, malla.costo)
+  const detalle = v.detalleId ? malla.detalles.find((d) => d.id === v.detalleId) : undefined
   const fecha = new Date(v.fecha).toLocaleDateString('es-AR', { day: '2-digit', month: '2-digit', year: '2-digit' })
 
   const borrar = async () => {
@@ -65,6 +66,12 @@ export default function VentaFila({
         <p className="text-xs text-slate-500">
           {fecha} · Talle {v.talle} · {quien}
         </p>
+        {detalle && (
+          <p className="flex items-center gap-1 text-xs text-orange-700">
+            <TriangleAlert size={11} className="shrink-0" />
+            <span className="truncate">Con detalle: {detalle.nota || 'sin descripción'}</span>
+          </p>
+        )}
         {senada && (
           <Boton variante="sena" tam="sm" className="mt-1.5" onClick={() => onCompletar(v)}>
             Completar venta

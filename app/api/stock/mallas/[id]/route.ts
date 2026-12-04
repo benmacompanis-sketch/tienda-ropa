@@ -1,5 +1,5 @@
 import { prisma } from '@/lib/prisma'
-import { ErrorStock, leerBody, mallaSchema, responder } from '@/lib/stock/server'
+import { ErrorStock, leerBody, mallaSchema, normalizarDetalles, responder } from '@/lib/stock/server'
 
 export async function PATCH(request: Request, ctx: RouteContext<'/api/stock/mallas/[id]'>) {
   return responder(request, async () => {
@@ -12,15 +12,29 @@ export async function PATCH(request: Request, ctx: RouteContext<'/api/stock/mall
     if (!tanda) throw new ErrorStock('Esa tanda ya no existe', 404)
 
     // No dejar sacar talles ni bajar cantidades por debajo de lo que ya se vendió
+    const detallesAntes = new Set(normalizarDetalles(actual.detalles).map((d) => d.id))
     for (const t of new Set(actual.ventas.map((v) => v.talleId))) {
-      const vendidas = actual.ventas.filter((v) => v.talleId === t).length
+      const delTalle = actual.ventas.filter((v) => v.talleId === t)
       const nuevo = data.talles.find((x) => x.id === t)
-      const nombre = actual.ventas.find((v) => v.talleId === t)?.talle ?? ''
+      const nombre = delTalle[0]?.talle ?? ''
       if (!nuevo) {
         throw new ErrorStock(`El talle ${nombre} tiene ventas o señas cargadas. Borralas antes de sacarlo.`)
       }
-      if (nuevo.cantidad < vendidas) {
-        throw new ErrorStock(`Del talle ${nuevo.talle} ya hay ${vendidas} vendidas o señadas: la cantidad no puede ser menor.`)
+      if (nuevo.cantidad < delTalle.length) {
+        throw new ErrorStock(`Del talle ${nuevo.talle} ya hay ${delTalle.length} vendidas o señadas: la cantidad no puede ser menor.`)
+      }
+      // Una unidad con detalle vendida/señada no se puede sacar ni pasar a otro talle
+      const dets = data.detalles.filter((d) => d.talleId === t)
+      const ids = new Set(dets.map((d) => d.id))
+      if (delTalle.some((v) => v.detalleId && detallesAntes.has(v.detalleId) && !ids.has(v.detalleId))) {
+        throw new ErrorStock(`La unidad con detalle del talle ${nuevo.talle} ya está vendida o señada: no la podés sacar.`)
+      }
+      const ocupadasSin = delTalle.filter((v) => !v.detalleId || !ids.has(v.detalleId)).length
+      if (ocupadasSin > nuevo.cantidad - dets.length) {
+        throw new ErrorStock(
+          `Del talle ${nuevo.talle} ya ${ocupadasSin === 1 ? 'hay 1 vendida o señada' : `hay ${ocupadasSin} vendidas o señadas`} sin detalle: con ${nuevo.cantidad} en total, ` +
+            `pueden tener detalle como mucho ${Math.max(0, nuevo.cantidad - ocupadasSin)}.`
+        )
       }
     }
 

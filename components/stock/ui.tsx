@@ -230,21 +230,29 @@ export function Chip({
   onClick,
   children,
   className,
+  tono = 'normal',
 }: {
   activo?: boolean
   onClick?: () => void
   children: ReactNode
   className?: string
+  /** "detalle": naranja, para lo que tiene algún detalle */
+  tono?: 'normal' | 'detalle'
 }) {
   return (
     <button
       type="button"
       onClick={onClick}
+      aria-pressed={activo}
       className={cx(
         'shrink-0 rounded-full px-3.5 py-1.5 text-sm font-medium border transition-colors',
-        activo
-          ? 'bg-slate-900 text-white border-slate-900'
-          : 'bg-white text-slate-600 border-slate-200 hover:border-slate-300 hover:text-slate-900',
+        tono === 'detalle'
+          ? activo
+            ? 'bg-orange-600 text-white border-orange-600'
+            : 'bg-white text-orange-800 border-dashed border-orange-300 hover:border-orange-500'
+          : activo
+            ? 'bg-slate-900 text-white border-slate-900'
+            : 'bg-white text-slate-600 border-slate-200 hover:border-slate-300 hover:text-slate-900',
         className
       )}
     >
@@ -319,4 +327,23 @@ export function Toast({ toast, onClose }: { toast: ToastMsg | null; onClose: () 
       </div>
     </div>
   )
+}
+
+/** Copia al portapapeles (con plan B para navegadores viejos o sin https). */
+export async function copiarTexto(texto: string): Promise<boolean> {
+  try {
+    await navigator.clipboard.writeText(texto)
+    return true
+  } catch {
+    const ta = document.createElement('textarea')
+    ta.value = texto
+    ta.setAttribute('readonly', '')
+    ta.style.position = 'fixed'
+    ta.style.opacity = '0'
+    document.body.appendChild(ta)
+    ta.select()
+    const ok = document.execCommand('copy')
+    ta.remove()
+    return ok
+  }
 }

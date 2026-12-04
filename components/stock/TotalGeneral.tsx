@@ -1,9 +1,9 @@
 'use client'
-import { SOCIOS, pesos, pesosConSigno, porcentaje, tandaStats, type Tanda } from '@/lib/stock/shared'
+import { SOCIOS, analisisTanda, diaCorto, pesos, pesosConSigno, porcentaje, tandaStats, textoDias, type Tanda } from '@/lib/stock/shared'
 import { colorPlata, cx } from './ui'
 
 export default function TotalGeneral({ tandas, onElegir }: { tandas: Tanda[]; onElegir: (id: string) => void }) {
-  const filas = tandas.map((t) => ({ tanda: t, s: tandaStats(t) }))
+  const filas = tandas.map((t) => ({ tanda: t, s: tandaStats(t), a: analisisTanda(t) }))
   const gasto = filas.reduce((a, f) => a + f.s.gastoTotal, 0)
   const recaudado = filas.reduce((a, f) => a + f.s.recaudado, 0)
   const ganancia = recaudado - gasto
@@ -69,6 +69,34 @@ export default function TotalGeneral({ tandas, onElegir }: { tandas: Tanda[]; on
             </tfoot>
           </table>
         </div>
+      </section>
+
+      <section className="rounded-2xl border border-slate-200 bg-white p-4 sm:p-5">
+        <h2 className="font-semibold text-slate-900">Cuánto tardó cada tanda</h2>
+        <p className="text-xs text-slate-500 mb-3">Desde que arrancó hasta que se vendió todo</p>
+        <ul className="divide-y divide-slate-100">
+          {filas.map(({ tanda, a }) => (
+            <li key={tanda.id}>
+              <button
+                type="button"
+                onClick={() => onElegir(tanda.id)}
+                className="grid w-full grid-cols-[1fr_auto] items-center gap-x-3 py-2.5 text-left hover:bg-slate-50"
+              >
+                <span className="font-medium text-cyan-700">{tanda.nombre}</span>
+                <span className={cx('text-right text-sm font-semibold', a.terminada ? 'text-emerald-700' : 'text-slate-900')}>
+                  {a.terminada ? `Toda en ${textoDias(a.dias)}` : `${Math.round(a.pctVendido)}% en ${textoDias(a.dias)}`}
+                </span>
+                <span className="text-xs text-slate-500">
+                  Arrancó el {diaCorto(a.inicio, true)}
+                  {a.recupero && ` · recuperó la plata en ${textoDias(a.recupero.dias)}`}
+                </span>
+                <span className={cx('text-right text-xs', a.gananciaPorDia === null ? 'text-slate-400' : colorPlata(a.gananciaPorDia))}>
+                  {a.gananciaPorDia === null ? 'sin ventas' : `${pesosConSigno(a.gananciaPorDia)} por día`}
+                </span>
+              </button>
+            </li>
+          ))}
+        </ul>
       </section>
 
       <section className="rounded-2xl border border-slate-200 bg-white p-4 sm:p-5">

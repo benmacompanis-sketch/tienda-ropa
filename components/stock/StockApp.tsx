@@ -1,8 +1,22 @@
 'use client'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { Plus, RefreshCw, Search, Settings2, TriangleAlert, Waves } from 'lucide-react'
-import { mallaStats, pesos, pesosConSigno, porcentaje, tandaStats, type StockData, type Venta } from '@/lib/stock/shared'
-import { StockContext, type StockCtx } from './contexto'
+import { Copy, Plus, RefreshCw, Search, Settings2, TriangleAlert, Waves } from 'lucide-react'
+import {
+  gruposDe,
+  mallaStats,
+  pesos,
+  pesosConSigno,
+  porcentaje,
+  tallesDe,
+  tandaStats,
+  textoMedidas,
+  type FiltroDetalle,
+  type GrupoUnidades,
+  type StockData,
+  type Venta,
+} from '@/lib/stock/shared'
+import Analisis from './Analisis'
+import { StockContext, copiarConAviso, type StockCtx } from './contexto'
 import Cuentas from './Cuentas'
 import MallaCard from './MallaCard'
 import MallaDetalle from './MallaDetalle'
@@ -13,8 +27,8 @@ import VentaForm, { type ModoVenta } from './VentaForm'
 import VentasLista from './VentasLista'
 import { Chip, Toast, colorPlata, cx, inputCls, useToast } from './ui'
 
-type Tab = 'mallas' | 'cuentas' | 'ventas'
-type Filtro = 'todas' | 'stock' | 'senadas' | 'vendidas' | 'detalle'
+type Tab = 'mallas' | 'cuentas' | 'ventas' | 'analisis'
+type FiltroEstado = 'todas' | 'stock' | 'senadas' | 'vendidas'
 type ModalState =
   | { tipo: 'detalle'; mallaId: string }
   | { tipo: 'malla'; mallaId?: string }
@@ -46,7 +60,9 @@ export default function StockApp({ clave, inicial }: { clave: string; inicial: S
   const [data, setData] = useState(inicial)
   const [sel, setSel] = useState<string | null>(null) // null = la última tanda
   const [tab, setTab] = useState<Tab>('mallas')
-  const [filtro, setFiltro] = useState<Filtro>('todas')
+  const [filtro, setFiltro] = useState<FiltroEstado>('todas')
+  const [talleF, setTalleF] = useState<string | null>(null)
+  const [detalleF, setDetalleF] = useState<FiltroDetalle>('todas')
   const [busqueda, setBusqueda] = useState('')
   const [modal, setModal] = useState<ModalState>(null)
   const [refrescando, setRefrescando] = useState(false)
@@ -113,23 +129,47 @@ export default function StockApp({ clave, inicial }: { clave: string; inicial: S
   const todasLasMallas = tandas.flatMap((t) => t.mallas)
   const buscarMalla = (id: string) => todasLasMallas.find((m) => m.id === id)
 
+  // Los filtros se aplican por unidad: "M con detalle en stock" = alguna unidad que cumpla todo junto
   const mallas = useMemo(() => {
     if (!tanda) return []
     const q = busqueda.trim().toLowerCase()
+    const sinFiltros = filtro === 'todas' && !talleF && detalleF === 'todas'
+    const coincide = (g: GrupoUnidades) =>
+      (!talleF || g.talle.talle === talleF) &&
+      (detalleF === 'todas' || (detalleF === 'con') === !!g.detalle) &&
+      (filtro === 'stock'
+        ? g.disponibles > 0
+        : filtro === 'senadas'
+          ? g.senadas > 0
+          : filtro === 'vendidas'
+            ? g.vendidas > 0
+            : g.total > 0)
     return tanda.mallas
       .map((m) => ({ m, s: mallaStats(m) }))
-      .filter(({ m, s }) => {
-        if (filtro === 'stock' && s.disponibles === 0) return false
-        if (filtro === 'senadas' && s.senadas === 0) return false
-        if (filtro === 'vendidas' && s.vendidas === 0) return false
-        if (filtro === 'detalle' && !m.conDetalle) return false
-        if (!q) return true
-        return m.nombre.toLowerCase().includes(q) || m.talles.some((t) => t.talle.toLowerCase() === q)
-      })
+      .filter(({ m }) => (sinFiltros || gruposDe(m).some(coincide)) && (!q || m.nombre.toLowerCase().includes(q)))
       .sort((a, b) => Number(a.s.disponibles === 0) - Number(b.s.disponibles === 0))
-  }, [tanda, busqueda, filtro])
+  }, [tanda, busqueda, filtro, talleF, detalleF])
 
-  const conDetalle = tanda ? tanda.mallas.filter((m) => m.conDetalle).length : 0
+  // Cuántas quedan de cada talle, y cuántas con detalle
+  const talles = useMemo(() => {
+    if (!tanda) return []
+    const grupos = tanda.mallas.flatMap(gruposDe)
+    return tallesDe(tanda.mallas).map((t) => ({
+      talle: t,
+      quedan: grupos.filter((g) => g.talle.talle === t).reduce((a, g) => a + g.disponibles, 0),
+    }))
+  }, [tanda])
+  const detallesTanda = tanda ? tanda.mallas.flatMap(gruposDe).filter((g) => g.detalle) : []
+  const detallesQuedan = detallesTanda.filter((g) => g.disponibles > 0).length
+  const hayFiltros = filtro !== 'todas' || !!talleF || detalleF !== 'todas' || !!busqueda.trim()
+
+  const copiarLista = () => {
+    const conStock = mallas.filter(({ m }) => gruposDe(m).some((g) => g.disponibles > 0 && (!talleF || g.talle.talle === talleF)))
+    if (!conStock.length) return avisar('No hay mallas disponibles con esos filtros', 'error')
+    const titulo = `*Mallas disponibles${talleF ? ` en talle ${talleF}` : ''}${detalleF === 'sin' ? ' (sin detalles)' : detalleF === 'con' ? ' (con detalle)' : ''}*`
+    const cuerpo = conStock.map(({ m }) => textoMedidas(m, { talle: talleF, detalle: detalleF })).join('\n\n')
+    void copiarConAviso(`${titulo}\n\n${cuerpo}`, avisar, conStock.length === 1 ? 'Malla copiada: pegala en el chat' : `Copiadas ${conStock.length} mallas: pegalas en el chat`)
+  }
 
   const cerrarModal = useCallback(() => setModal(null), [])
   const completar = (v: Venta) => setModal({ tipo: 'venta', mallaId: v.mallaId, modo: 'completar', ventaId: v.id })
@@ -238,12 +278,13 @@ export default function StockApp({ clave, inicial }: { clave: string; inicial: S
               )}
 
               {/* Pestañas */}
-              <div className="mt-4 mb-4 grid grid-cols-3 gap-1 rounded-2xl bg-slate-200/60 p-1">
+              <div className="mt-4 mb-4 grid grid-cols-4 gap-1 rounded-2xl bg-slate-200/60 p-1">
                 {(
                   [
                     ['mallas', `Mallas (${tanda.mallas.length})`],
                     ['cuentas', 'Cuentas'],
                     ['ventas', `Ventas (${stats.vendidas + stats.senadas})`],
+                    ['analisis', 'Análisis'],
                   ] as const
                 ).map(([k, label]) => (
                   <button
@@ -251,7 +292,7 @@ export default function StockApp({ clave, inicial }: { clave: string; inicial: S
                     type="button"
                     onClick={() => setTab(k)}
                     className={cx(
-                      'rounded-xl py-2 text-sm font-semibold transition-colors',
+                      'rounded-xl px-1 py-2 text-[13px] font-semibold transition-colors sm:text-sm',
                       tab === k ? 'bg-white text-slate-900 shadow-sm' : 'text-slate-500 hover:text-slate-800'
                     )}
                   >
@@ -263,17 +304,29 @@ export default function StockApp({ clave, inicial }: { clave: string; inicial: S
               {tab === 'mallas' && (
                 <>
                   {tanda.mallas.length > 0 && (
-                    <div className="mb-3 flex flex-col gap-2 sm:flex-row sm:items-center">
-                      <div className="relative sm:max-w-xs sm:flex-1">
-                        <Search size={16} className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" />
-                        <input
-                          className={cx(inputCls, 'pl-9')}
-                          placeholder="Buscar por nombre o talle"
-                          value={busqueda}
-                          onChange={(e) => setBusqueda(e.target.value)}
-                        />
+                    <div className="mb-3 space-y-2">
+                      <div className="flex gap-2">
+                        <div className="relative flex-1 sm:max-w-xs">
+                          <Search size={16} className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" />
+                          <input
+                            className={cx(inputCls, 'pl-9')}
+                            placeholder="Buscar modelo"
+                            value={busqueda}
+                            onChange={(e) => setBusqueda(e.target.value)}
+                            aria-label="Buscar modelo"
+                          />
+                        </div>
+                        <button
+                          type="button"
+                          onClick={copiarLista}
+                          className="inline-flex shrink-0 items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3 text-sm font-medium text-slate-700 hover:border-slate-400"
+                          title="Copiar las medidas de lo que estás viendo, para mandarle a un cliente"
+                        >
+                          <Copy size={15} /> Copiar lista
+                        </button>
                       </div>
-                      <div className="flex gap-2 overflow-x-auto">
+
+                      <div className="-mx-4 flex gap-2 overflow-x-auto px-4 pb-0.5">
                         <Chip activo={filtro === 'todas'} onClick={() => setFiltro('todas')}>
                           Todas
                         </Chip>
@@ -288,12 +341,37 @@ export default function StockApp({ clave, inicial }: { clave: string; inicial: S
                         <Chip activo={filtro === 'vendidas'} onClick={() => setFiltro('vendidas')}>
                           Vendidas ({stats.vendidas})
                         </Chip>
-                        {conDetalle > 0 && (
-                          <Chip activo={filtro === 'detalle'} onClick={() => setFiltro('detalle')}>
-                            Con detalle ({conDetalle})
-                          </Chip>
+                        {detallesTanda.length > 0 && (
+                          <>
+                            <span className="my-1 w-px shrink-0 bg-slate-300" aria-hidden />
+                            <Chip
+                              activo={detalleF === 'con'}
+                              onClick={() => setDetalleF(detalleF === 'con' ? 'todas' : 'con')}
+                              tono="detalle"
+                            >
+                              <TriangleAlert size={13} className="-mt-0.5 inline" /> Con detalle ({detallesQuedan})
+                            </Chip>
+                            <Chip activo={detalleF === 'sin'} onClick={() => setDetalleF(detalleF === 'sin' ? 'todas' : 'sin')}>
+                              Sin detalle
+                            </Chip>
+                          </>
                         )}
                       </div>
+
+                      {talles.length > 1 && (
+                        <div className="-mx-4 flex items-center gap-2 overflow-x-auto px-4 pb-0.5">
+                          <span className="shrink-0 text-xs font-medium text-slate-500">Talle</span>
+                          <Chip activo={!talleF} onClick={() => setTalleF(null)}>
+                            Todos
+                          </Chip>
+                          {talles.map(({ talle, quedan }) => (
+                            <Chip key={talle} activo={talleF === talle} onClick={() => setTalleF(talleF === talle ? null : talle)}>
+                              {talle}
+                              <span className={cx('ml-1 text-xs', talleF === talle ? 'text-white/70' : 'text-slate-400')}>{quedan}</span>
+                            </Chip>
+                          ))}
+                        </div>
+                      )}
                     </div>
                   )}
 
@@ -303,13 +381,30 @@ export default function StockApp({ clave, inicial }: { clave: string; inicial: S
                       <p className="mt-1 text-sm text-slate-500">Cargá la primera con el botón de abajo.</p>
                     </div>
                   ) : mallas.length === 0 ? (
-                    <p className="py-10 text-center text-sm text-slate-500">No hay mallas que coincidan.</p>
+                    <div className="py-10 text-center text-sm text-slate-500">
+                      <p>No hay mallas que coincidan.</p>
+                      {hayFiltros && (
+                        <button
+                          type="button"
+                          className="mt-2 font-medium text-cyan-700 hover:underline"
+                          onClick={() => {
+                            setFiltro('todas')
+                            setTalleF(null)
+                            setDetalleF('todas')
+                            setBusqueda('')
+                          }}
+                        >
+                          Sacar filtros
+                        </button>
+                      )}
+                    </div>
                   ) : (
                     <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
                       {mallas.map(({ m }) => (
                         <MallaCard
                           key={m.id}
                           malla={m}
+                          talleFiltro={talleF}
                           onAbrir={() => setModal({ tipo: 'detalle', mallaId: m.id })}
                           onVender={() => setModal({ tipo: 'venta', mallaId: m.id, modo: 'venta' })}
                           onSenar={() => setModal({ tipo: 'venta', mallaId: m.id, modo: 'sena' })}
@@ -330,6 +425,8 @@ export default function StockApp({ clave, inicial }: { clave: string; inicial: S
               )}
 
               {tab === 'cuentas' && <Cuentas stats={stats} onEditar={() => setModal({ tipo: 'tanda', tandaId: tanda.id })} />}
+
+              {tab === 'analisis' && <Analisis tanda={tanda} />}
 
               {tab === 'ventas' && (
                 <VentasLista

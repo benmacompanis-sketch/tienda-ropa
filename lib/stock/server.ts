@@ -6,6 +6,7 @@ import {
   CALCES,
   SOCIOS,
   aportesVacios,
+  type Detalle,
   type Malla,
   type Socio,
   type StockData,
@@ -32,6 +33,7 @@ const DDL = [
     "gastoTotal" DOUBLE PRECISION NOT NULL DEFAULT 0,
     "aportes" JSONB NOT NULL DEFAULT '{}',
     "notas" TEXT NOT NULL DEFAULT '',
+    "fechaInicio" TIMESTAMP(3),
     "createdAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
     "updatedAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
     CONSTRAINT "StockTanda_pkey" PRIMARY KEY ("id")
@@ -45,10 +47,7 @@ const DDL = [
     "videos" TEXT[],
     "talles" JSONB NOT NULL DEFAULT '[]',
     "notas" TEXT NOT NULL DEFAULT '',
-    "conDetalle" BOOLEAN NOT NULL DEFAULT false,
-    "detalleNota" TEXT NOT NULL DEFAULT '',
-    "detalleFotos" TEXT[] DEFAULT ARRAY[]::TEXT[],
-    "detalleVideos" TEXT[] DEFAULT ARRAY[]::TEXT[],
+    "detalles" JSONB NOT NULL DEFAULT '[]',
     "createdAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
     "updatedAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
     CONSTRAINT "StockMalla_pkey" PRIMARY KEY ("id"),
@@ -65,20 +64,37 @@ const DDL = [
     "sena" DOUBLE PRECISION NOT NULL DEFAULT 0,
     "senaPor" TEXT,
     "cliente" TEXT NOT NULL DEFAULT '',
+    "detalleId" TEXT,
     "fecha" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
     "createdAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
     CONSTRAINT "StockVenta_pkey" PRIMARY KEY ("id"),
     CONSTRAINT "StockVenta_mallaId_fkey" FOREIGN KEY ("mallaId") REFERENCES "StockMalla"("id") ON DELETE CASCADE ON UPDATE CASCADE
   )`,
-  // Detalles y señas (por si las tablas ya existían sin estas columnas)
-  `ALTER TABLE "StockMalla" ADD COLUMN IF NOT EXISTS "conDetalle" BOOLEAN NOT NULL DEFAULT false`,
-  `ALTER TABLE "StockMalla" ADD COLUMN IF NOT EXISTS "detalleNota" TEXT NOT NULL DEFAULT ''`,
-  `ALTER TABLE "StockMalla" ADD COLUMN IF NOT EXISTS "detalleFotos" TEXT[] DEFAULT ARRAY[]::TEXT[]`,
-  `ALTER TABLE "StockMalla" ADD COLUMN IF NOT EXISTS "detalleVideos" TEXT[] DEFAULT ARRAY[]::TEXT[]`,
+  // Columnas agregadas después (por si las tablas ya existían sin ellas)
+  `ALTER TABLE "StockTanda" ADD COLUMN IF NOT EXISTS "fechaInicio" TIMESTAMP(3)`,
+  `ALTER TABLE "StockMalla" ADD COLUMN IF NOT EXISTS "detalles" JSONB NOT NULL DEFAULT '[]'`,
+  `ALTER TABLE "StockVenta" ADD COLUMN IF NOT EXISTS "detalleId" TEXT`,
   `ALTER TABLE "StockVenta" ADD COLUMN IF NOT EXISTS "estado" TEXT NOT NULL DEFAULT 'vendida'`,
   `ALTER TABLE "StockVenta" ADD COLUMN IF NOT EXISTS "sena" DOUBLE PRECISION NOT NULL DEFAULT 0`,
   `ALTER TABLE "StockVenta" ADD COLUMN IF NOT EXISTS "senaPor" TEXT`,
   `ALTER TABLE "StockVenta" ADD COLUMN IF NOT EXISTS "cliente" TEXT NOT NULL DEFAULT ''`,
+  // El detalle viejo (de toda la malla) pasa a ser una unidad del primer talle. Las columnas viejas
+  // no se borran acá (las sigue leyendo un deploy anterior mientras cambia); la migración sí las borra.
+  `DO $$
+  BEGIN
+    IF EXISTS (SELECT 1 FROM information_schema.columns WHERE table_name = 'StockMalla' AND column_name = 'conDetalle') THEN
+      UPDATE "StockMalla" SET
+        "detalles" = jsonb_build_array(jsonb_build_object(
+          'id', md5(random()::text || "id"),
+          'talleId', "talles"->0->>'id',
+          'nota', "detalleNota",
+          'fotos', to_jsonb(COALESCE("detalleFotos", ARRAY[]::TEXT[])),
+          'videos', to_jsonb(COALESCE("detalleVideos", ARRAY[]::TEXT[]))
+        )),
+        "conDetalle" = false
+      WHERE "conDetalle" = true AND "detalles" = '[]'::jsonb AND jsonb_array_length("talles") > 0;
+    END IF;
+  END $$`,
   `CREATE INDEX IF NOT EXISTS "StockMalla_tandaId_idx" ON "StockMalla"("tandaId")`,
   `CREATE INDEX IF NOT EXISTS "StockVenta_mallaId_idx" ON "StockVenta"("mallaId")`,
 ]
@@ -164,6 +180,23 @@ function normalizarTalles(raw: unknown): Talle[] {
   return parsed.success ? parsed.data : []
 }
 
+// Al leer se acepta lo que haya (ej. un detalle viejo sin foto); al guardar se exige todo.
+const detalleGuardadoSchema = z.object({
+  id: z.string(),
+  talleId: z.string(),
+  nota: z.string().catch(''),
+  fotos: z.array(z.string()).catch([]),
+  videos: z.array(z.string()).catch([]),
+})
+
+export function normalizarDetalles(raw: unknown): Detalle[] {
+  if (!Array.isArray(raw)) return []
+  return raw.flatMap((d) => {
+    const p = detalleGuardadoSchema.safeParse(d)
+    return p.success ? [p.data] : []
+  })
+}
+
 export async function getStockData(): Promise<StockData> {
   await ensureStockTables()
   const tandas = await prisma.stockTanda.findMany({
@@ -185,6 +218,7 @@ export async function getStockData(): Promise<StockData> {
         gastoTotal: t.gastoTotal,
         aportes: normalizarAportes(t.aportes),
         notas: t.notas,
+        fechaInicio: (t.fechaInicio ?? t.createdAt).toISOString(),
         createdAt: t.createdAt.toISOString(),
         mallas: t.mallas.map(
           (m): Malla => ({
@@ -196,10 +230,7 @@ export async function getStockData(): Promise<StockData> {
             videos: m.videos,
             talles: normalizarTalles(m.talles),
             notas: m.notas,
-            conDetalle: m.conDetalle,
-            detalleNota: m.detalleNota,
-            detalleFotos: m.detalleFotos ?? [],
-            detalleVideos: m.detalleVideos ?? [],
+            detalles: normalizarDetalles(m.detalles),
             createdAt: m.createdAt.toISOString(),
             ventas: m.ventas.map(
               (v): Venta => ({
@@ -213,6 +244,7 @@ export async function getStockData(): Promise<StockData> {
                 sena: v.sena,
                 senaPor: (v.senaPor as Socio | null) ?? null,
                 cliente: v.cliente,
+                detalleId: v.detalleId ?? null,
                 fecha: v.fecha.toISOString(),
               })
             ),
@@ -240,27 +272,55 @@ export const talleSchema = z.object({
   botamanga: medida,
 })
 
+const dia = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'Fecha inválida')
+
 export const tandaSchema = z.object({
   nombre: z.string().trim().min(1, 'Ponele un nombre a la tanda').max(60),
+  // "2026-12-04" → mediodía de Argentina de ese día
+  fechaInicio: dia.optional().transform((f) => (f ? new Date(`${f}T12:00:00-03:00`) : undefined)),
   envio: plata,
   gastoTotal: plata,
   aportes: z.object(Object.fromEntries(SOCIOS.map((s) => [s, plata])) as Record<Socio, typeof plata>),
   notas: z.string().max(2000).default(''),
 })
 
-export const mallaSchema = z.object({
-  tandaId: z.string().min(1),
-  nombre: z.string().trim().min(1, 'Poné el nombre de la malla').max(120),
-  costo: plata,
-  fotos: z.array(urlCloudinary).max(30),
-  videos: z.array(urlCloudinary).max(10),
-  talles: z.array(talleSchema).min(1, 'Agregá al menos un talle').max(30),
-  notas: z.string().max(2000).default(''),
-  conDetalle: z.boolean().default(false),
-  detalleNota: z.string().trim().max(2000).default(''),
-  detalleFotos: z.array(urlCloudinary).max(20).default([]),
-  detalleVideos: z.array(urlCloudinary).max(10).default([]),
-})
+/** Una unidad con detalle: qué tiene y al menos una foto o video, obligatorios. */
+export const detalleSchema = z
+  .object({
+    id: z.string().min(1).max(64),
+    talleId: z.string().min(1).max(64),
+    nota: z.string().trim().min(1, 'Contá qué tiene cada unidad con detalle').max(500),
+    fotos: z.array(urlCloudinary).max(10),
+    videos: z.array(urlCloudinary).max(5),
+  })
+  .refine((d) => d.fotos.length + d.videos.length > 0, 'Subí al menos una foto o video de cada detalle')
+
+export const mallaSchema = z
+  .object({
+    tandaId: z.string().min(1),
+    nombre: z.string().trim().min(1, 'Poné el nombre de la malla').max(120),
+    costo: plata,
+    fotos: z.array(urlCloudinary).max(30),
+    videos: z.array(urlCloudinary).max(10),
+    talles: z.array(talleSchema).min(1, 'Agregá al menos un talle').max(30),
+    notas: z.string().max(2000).default(''),
+    detalles: z.array(detalleSchema).max(200).default([]),
+  })
+  .superRefine((m, ctx) => {
+    for (const d of m.detalles) {
+      if (!m.talles.some((t) => t.id === d.talleId)) {
+        ctx.addIssue({ code: 'custom', message: 'Hay un detalle de un talle que ya no está' })
+        return
+      }
+    }
+    for (const t of m.talles) {
+      const n = m.detalles.filter((d) => d.talleId === t.id).length
+      if (n > t.cantidad) {
+        ctx.addIssue({ code: 'custom', message: `Del talle ${t.talle} hay ${t.cantidad} y marcaste ${n} con detalle` })
+        return
+      }
+    }
+  })
 
 const fecha = z.string().max(10).optional()
 
@@ -269,6 +329,7 @@ export const ventaSchema = z.discriminatedUnion('tipo', [
     tipo: z.literal('venta'),
     mallaId: z.string().min(1),
     talleId: z.string().min(1, 'Elegí el talle'),
+    detalleId: z.string().min(1).max(64).nullable().default(null),
     vendedor: z.enum(SOCIOS, { error: 'Elegí quién la vendió' }),
     precio: z.number({ error: 'Poné a cuánto se vendió' }).positive('Poné a cuánto se vendió'),
     costo: plata.optional(),
@@ -278,6 +339,7 @@ export const ventaSchema = z.discriminatedUnion('tipo', [
     tipo: z.literal('sena'),
     mallaId: z.string().min(1),
     talleId: z.string().min(1, 'Elegí el talle'),
+    detalleId: z.string().min(1).max(64).nullable().default(null),
     senaPor: z.enum(SOCIOS, { error: 'Elegí quién cobró la seña' }),
     sena: z.number({ error: 'Poné cuánto salió la seña' }).positive('Poné cuánto salió la seña'),
     precio: plata.optional(), // precio total acordado (opcional)

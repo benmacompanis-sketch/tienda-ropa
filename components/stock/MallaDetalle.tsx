@@ -1,7 +1,8 @@
 'use client'
 import { useState } from 'react'
-import { Pencil, TriangleAlert } from 'lucide-react'
-import { mallaStats, pesos, pesosConSigno, type Malla, type Venta } from '@/lib/stock/shared'
+import { Copy, Pencil, TriangleAlert } from 'lucide-react'
+import { gruposDe, mallaStats, pesos, pesosConSigno, textoMedidas, type Malla, type Venta } from '@/lib/stock/shared'
+import { useCopiar } from './contexto'
 import { Miniatura, Visor, mediaDe, type ItemMedia } from './Media'
 import { Boton, Modal, colorPlata, cx } from './ui'
 import { DetalleBadge, EstadoBadge, TalleTexto } from './MallaCard'
@@ -28,7 +29,8 @@ export default function MallaDetalle({
 }) {
   const [visor, setVisor] = useState<{ items: ItemMedia[]; inicio: number } | null>(null)
   const media = mediaDe(malla)
-  const mediaDetalle = mediaDe({ fotos: malla.detalleFotos, videos: malla.detalleVideos })
+  const copiar = useCopiar()
+  const gruposDetalle = gruposDe(malla).filter((g) => g.detalle)
   const s = mallaStats(malla)
   const hayMedidas = malla.talles.some((t) => t.largo !== null || t.cintura !== null || t.botamanga !== null)
 
@@ -38,7 +40,9 @@ export default function MallaDetalle({
       subtitulo={
         <span className="flex flex-wrap gap-1.5">
           <EstadoBadge stats={s} />
-          {malla.conDetalle && <DetalleBadge />}
+          {malla.detalles.length > 0 && (
+            <DetalleBadge texto={`${malla.detalles.length} con detalle`} />
+          )}
         </span>
       }
       onClose={onClose}
@@ -48,6 +52,13 @@ export default function MallaDetalle({
         <>
           <Boton variante="secundario" onClick={onEditar}>
             <Pencil size={15} /> Editar
+          </Boton>
+          <Boton
+            variante="secundario"
+            onClick={() => copiar(textoMedidas(malla), 'Medidas copiadas: pegalas en el chat')}
+            aria-label="Copiar medidas para el cliente"
+          >
+            <Copy size={15} /> Medidas
           </Boton>
           {s.disponibles > 0 && (
             <>
@@ -80,31 +91,52 @@ export default function MallaDetalle({
           <p className="text-sm text-slate-400">Sin fotos ni videos. Agregalos desde “Editar”.</p>
         )}
 
-        {malla.conDetalle && (
+        {gruposDetalle.length > 0 && (
           <section className="rounded-2xl border border-dashed border-orange-300 bg-orange-50 p-3.5">
             <h3 className="flex items-center gap-1.5 text-sm font-semibold text-orange-800">
-              <TriangleAlert size={15} /> Tiene un detalle
+              <TriangleAlert size={15} />
+              {gruposDetalle.length === 1 ? 'Una unidad tiene detalle' : `${gruposDetalle.length} unidades tienen detalle`}
             </h3>
-            {malla.detalleNota ? (
-              <p className="mt-1 whitespace-pre-line text-sm text-orange-950">{malla.detalleNota}</p>
-            ) : (
-              <p className="mt-1 text-sm text-orange-700/80">No se describió cuál es.</p>
-            )}
-            {mediaDetalle.length > 0 && (
-              <div className="mt-2.5 flex gap-2 overflow-x-auto pb-1">
-                {mediaDetalle.map((item, i) => (
-                  <button
-                    key={item.url}
-                    type="button"
-                    onClick={() => setVisor({ items: mediaDetalle, inicio: i })}
-                    className="h-24 w-24 shrink-0"
-                    aria-label="Ver foto del detalle"
-                  >
-                    <Miniatura item={item} lado={240} className="h-full w-full rounded-xl ring-1 ring-orange-200" />
-                  </button>
-                ))}
-              </div>
-            )}
+            <ul className="mt-2 space-y-3">
+              {gruposDetalle.map((g) => {
+                const items = mediaDe(g.detalle!)
+                return (
+                  <li key={g.key}>
+                    <p className="flex flex-wrap items-center gap-1.5 text-sm">
+                      <span className="rounded-md bg-orange-200/80 px-1.5 py-px text-xs font-bold text-orange-900">
+                        Talle {g.talle.talle}
+                      </span>
+                      <span
+                        className={cx(
+                          'text-xs font-medium',
+                          g.vendidas ? 'text-emerald-700' : g.senadas ? 'text-violet-700' : 'text-orange-700'
+                        )}
+                      >
+                        {g.vendidas ? 'Vendida' : g.senadas ? 'Señada' : 'Disponible'}
+                      </span>
+                    </p>
+                    <p className="mt-1 whitespace-pre-line text-sm text-orange-950">
+                      {g.detalle!.nota || <span className="text-orange-700/80">No se describió qué tiene. Completalo desde “Editar”.</span>}
+                    </p>
+                    {items.length > 0 && (
+                      <div className="mt-2 flex gap-2 overflow-x-auto pb-1">
+                        {items.map((item, i) => (
+                          <button
+                            key={item.url}
+                            type="button"
+                            onClick={() => setVisor({ items, inicio: i })}
+                            className="h-20 w-20 shrink-0"
+                            aria-label={`Ver foto del detalle del talle ${g.talle.talle}`}
+                          >
+                            <Miniatura item={item} lado={200} className="h-full w-full rounded-xl ring-1 ring-orange-200" />
+                          </button>
+                        ))}
+                      </div>
+                    )}
+                  </li>
+                )
+              })}
+            </ul>
           </section>
         )}
 
@@ -153,6 +185,13 @@ export default function MallaDetalle({
                       </td>
                       <td className={cx('py-2.5 pr-3 tabular-nums', q === 0 && 'text-slate-400')}>
                         {q}/{t.cantidad}
+                        {(s.porTalle[t.id]?.disponiblesConDetalle ?? 0) > 0 && (
+                          <span className="block text-xs leading-tight text-orange-700 whitespace-nowrap">
+                            {q === s.porTalle[t.id].disponiblesConDetalle
+                              ? 'con detalle'
+                              : `${s.porTalle[t.id].disponiblesConDetalle} con detalle`}
+                          </span>
+                        )}
                       </td>
                       {hayMedidas && (
                         <>

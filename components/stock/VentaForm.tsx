@@ -1,7 +1,7 @@
 'use client'
 import { useState } from 'react'
 import { TriangleAlert } from 'lucide-react'
-import { SOCIOS, mallaStats, pesos, pesosConSigno, type Malla, type Socio, type Venta } from '@/lib/stock/shared'
+import { SOCIOS, gruposDe, mallaStats, pesos, pesosConSigno, type Malla, type Socio, type Venta } from '@/lib/stock/shared'
 import { useStock } from './contexto'
 import { Miniatura, mediaDe } from './Media'
 import { Boton, Campo, Modal, PesosInput, colorPlata, cx, inputCls } from './ui'
@@ -37,6 +37,8 @@ export default function VentaForm({
   const [talleId, setTalleId] = useState(
     senada ? senada.talleId : disponibles.length === 1 ? disponibles[0].id : ''
   )
+  // Qué unidad: undefined = sin elegir, null = una sin detalle, string = la del detalle con ese id
+  const [unidad, setUnidad] = useState<string | null | undefined>(senada ? senada.detalleId : undefined)
   const [socio, setSocio] = useState<Socio | null>(null)
   const [precio, setPrecio] = useState<number | null>(senada && senada.precio > 0 ? senada.precio : null)
   const [sena, setSena] = useState<number | null>(null)
@@ -45,6 +47,11 @@ export default function VentaForm({
   const [fecha, setFecha] = useState(hoyAR())
   const [error, setError] = useState('')
   const [guardando, setGuardando] = useState(false)
+
+  // Las opciones del talle elegido: las sanas juntas y cada una con detalle aparte
+  const opciones = senada ? [] : gruposDe(malla).filter((g) => g.talle.id === talleId && g.disponibles > 0)
+  const unidadElegida = senada ? senada.detalleId : opciones.length === 1 ? (opciones[0].detalle?.id ?? null) : unidad
+  const detalleElegido = unidadElegida ? malla.detalles.find((d) => d.id === unidadElegida) : undefined
 
   // No hay precio fijo por malla: cada venta tiene el suyo. Los anteriores se muestran de referencia.
   const anteriores = malla.ventas
@@ -58,7 +65,9 @@ export default function VentaForm({
   const confirmar = async () => {
     setError('')
     if (!talleId) return setError(modo === 'sena' ? 'Elegí qué talle se señó.' : 'Elegí qué talle se vendió.')
+    if (unidadElegida === undefined) return setError('Elegí cuál: la que tiene detalle o una sin detalle.')
     if (!socio) return setError(modo === 'sena' ? 'Elegí quién cobró la seña.' : 'Elegí quién la vendió.')
+    const detalleId = unidadElegida
 
     let ok = false
     setGuardando(true)
@@ -70,7 +79,7 @@ export default function VentaForm({
       ok = await mutar(
         '/ventas',
         'POST',
-        { tipo: 'venta', mallaId: malla.id, talleId, vendedor: socio, precio, costo: costo ?? 0, fecha },
+        { tipo: 'venta', mallaId: malla.id, talleId, detalleId, vendedor: socio, precio, costo: costo ?? 0, fecha },
         `Vendida por ${socio} 🎉`
       )
     } else if (modo === 'sena') {
@@ -85,7 +94,17 @@ export default function VentaForm({
       ok = await mutar(
         '/ventas',
         'POST',
-        { tipo: 'sena', mallaId: malla.id, talleId, senaPor: socio, sena, precio: precio ?? undefined, cliente, fecha },
+        {
+          tipo: 'sena',
+          mallaId: malla.id,
+          talleId,
+          detalleId,
+          senaPor: socio,
+          sena,
+          precio: precio ?? undefined,
+          cliente,
+          fecha,
+        },
         `Señada · ${socio} cobró ${pesos(sena)}`
       )
     } else if (senada) {
@@ -138,15 +157,6 @@ export default function VentaForm({
 
         {error && <div className="rounded-xl bg-rose-50 text-rose-700 text-sm px-3.5 py-2.5">{error}</div>}
 
-        {malla.conDetalle && (
-          <div className="flex gap-2 rounded-xl border border-dashed border-orange-300 bg-orange-50 px-3.5 py-2.5 text-sm text-orange-900">
-            <TriangleAlert size={16} className="mt-0.5 shrink-0 text-orange-600" />
-            <p>
-              <strong>Ojo, tiene un detalle</strong>
-              {malla.detalleNota ? `: ${malla.detalleNota}` : ''}. Avisale a quien la compra.
-            </p>
-          </div>
-        )}
 
         {senada && (
           <div className="rounded-xl bg-violet-50 px-4 py-3 text-sm text-violet-900">
@@ -169,7 +179,10 @@ export default function VentaForm({
                     key={t.id}
                     type="button"
                     disabled={quedan === 0}
-                    onClick={() => setTalleId(t.id)}
+                    onClick={() => {
+                      setTalleId(t.id)
+                      setUnidad(undefined)
+                    }}
                     className={cx(
                       'rounded-xl border px-3.5 py-2 text-sm font-medium transition-colors',
                       talleId === t.id
@@ -182,10 +195,75 @@ export default function VentaForm({
                     <span className={cx('ml-1 text-xs', talleId === t.id ? 'text-white/60' : 'text-slate-400')}>
                       ({quedan})
                     </span>
+                    {(stats.porTalle[t.id]?.disponiblesConDetalle ?? 0) > 0 && (
+                      <TriangleAlert
+                        size={12}
+                        className={cx('ml-1 inline -mt-0.5', talleId === t.id ? 'text-orange-300' : 'text-orange-500')}
+                        aria-label="tiene alguna con detalle"
+                      />
+                    )}
                   </button>
                 )
               })}
             </div>
+          </div>
+        )}
+
+        {opciones.length > 1 && (
+          <div>
+            <span className="block text-sm font-medium text-slate-700 mb-1.5">
+              ¿Cuál? <span className="text-rose-500">*</span>
+            </span>
+            <div className="grid gap-2">
+              {opciones.map((g) => {
+                const id = g.detalle?.id ?? null
+                const activo = unidad === id
+                return (
+                  <button
+                    key={g.key}
+                    type="button"
+                    onClick={() => setUnidad(id)}
+                    className={cx(
+                      'flex items-center gap-3 rounded-xl border px-3 py-2.5 text-left text-sm transition-colors',
+                      g.detalle
+                        ? activo
+                          ? 'border-orange-500 bg-orange-100 ring-1 ring-orange-500'
+                          : 'border-dashed border-orange-300 bg-orange-50 hover:border-orange-500'
+                        : activo
+                          ? 'border-slate-900 bg-slate-900 text-white'
+                          : 'border-slate-200 bg-white hover:border-slate-400'
+                    )}
+                  >
+                    {g.detalle && (
+                      <Miniatura item={mediaDe(g.detalle)[0]} lado={96} className="h-10 w-10 shrink-0 rounded-lg" />
+                    )}
+                    <span className="min-w-0">
+                      <span className={cx('block font-semibold', g.detalle && 'text-orange-900')}>
+                        {g.detalle ? 'La que tiene detalle' : 'Una sin detalle'}
+                      </span>
+                      <span
+                        className={cx(
+                          'block truncate text-xs',
+                          g.detalle ? 'text-orange-800' : activo ? 'text-white/70' : 'text-slate-500'
+                        )}
+                      >
+                        {g.detalle ? g.detalle.nota || 'Sin descripción' : `Quedan ${g.disponibles}`}
+                      </span>
+                    </span>
+                  </button>
+                )
+              })}
+            </div>
+          </div>
+        )}
+
+        {detalleElegido && (
+          <div className="flex gap-2 rounded-xl border border-dashed border-orange-300 bg-orange-50 px-3.5 py-2.5 text-sm text-orange-900">
+            <TriangleAlert size={16} className="mt-0.5 shrink-0 text-orange-600" />
+            <p>
+              <strong>Ojo, esta tiene un detalle</strong>
+              {detalleElegido.nota ? `: ${detalleElegido.nota}` : ''}. Avisale a quien la compra.
+            </p>
           </div>
         )}
 
@@ -269,7 +347,8 @@ export default function VentaForm({
                           : 'border-slate-200 bg-white text-slate-600 hover:border-slate-400'
                       )}
                     >
-                      <span className="font-semibold">{pesos(v.precio)}</span> · {v.talle} · {v.vendedor}
+                      <span className="font-semibold">{pesos(v.precio)}</span> · {v.talle}
+                      {v.detalleId && ' ⚠️'} · {v.vendedor}
                     </button>
                   ))}
                 </div>
