@@ -2,6 +2,10 @@ import Link from 'next/link'
 import { prisma } from '@/lib/prisma'
 import ProductCard from '@/components/shop/ProductCard'
 
+// Lee productos de la base: se arma en cada visita (no en el build), así los productos nuevos aparecen
+// sin redeployar y el build no necesita conectarse a la base.
+export const dynamic = 'force-dynamic'
+
 export default async function HomePage() {
   const featured = await prisma.product.findMany({
     where: { active: true, featured: true },
