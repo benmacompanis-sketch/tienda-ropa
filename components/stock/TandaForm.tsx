@@ -1,7 +1,7 @@
 'use client'
 import { useState } from 'react'
 import { CircleCheck, Trash2, TriangleAlert } from 'lucide-react'
-import { SOCIOS, aportesVacios, pesos, tandaStats, type Socio, type Tanda } from '@/lib/stock/shared'
+import { SOCIOS, aportesVacios, diaAR, pesos, tandaStats, type Socio, type Tanda } from '@/lib/stock/shared'
 import { useStock } from './contexto'
 import { Aviso, Boton, Campo, Modal, PesosInput, inputCls } from './ui'
 
@@ -18,6 +18,7 @@ export default function TandaForm({
 }) {
   const { mutar } = useStock()
   const [nombre, setNombre] = useState(tanda?.nombre ?? nombreSugerido ?? '')
+  const [fechaInicio, setFechaInicio] = useState(tanda ? diaAR(tanda.fechaInicio) : diaAR())
   const [gastoTotal, setGastoTotal] = useState<number | null>(tanda?.gastoTotal || null)
   const [envio, setEnvio] = useState<number | null>(tanda?.envio || null)
   const [aportes, setAportes] = useState<Record<Socio, number | null>>(() => {
@@ -33,6 +34,7 @@ export default function TandaForm({
     id: tanda?.id ?? '',
     nombre,
     notas,
+    fechaInicio: '',
     createdAt: '',
     mallas: tanda?.mallas ?? [],
     envio: envio ?? 0,
@@ -49,7 +51,8 @@ export default function TandaForm({
   const guardar = async () => {
     setError('')
     if (!nombre.trim()) return setError('Ponele un nombre a la tanda.')
-    const body = { nombre: nombre.trim(), gastoTotal: gastoTotal ?? 0, envio: envio ?? 0, aportes: aportesNum, notas }
+    if (!fechaInicio) return setError('Poné cuándo arrancó la tanda.')
+    const body = { nombre: nombre.trim(), fechaInicio, gastoTotal: gastoTotal ?? 0, envio: envio ?? 0, aportes: aportesNum, notas }
     setGuardando(true)
     const ok = tanda
       ? await mutar(`/tandas/${tanda.id}`, 'PATCH', body, 'Tanda actualizada')
@@ -94,9 +97,23 @@ export default function TandaForm({
       <div className="space-y-5">
         {error && <div className="rounded-xl bg-rose-50 text-rose-700 text-sm px-3.5 py-2.5">{error}</div>}
 
-        <Campo label="Nombre">
-          {(id) => <input id={id} className={inputCls} value={nombre} onChange={(e) => setNombre(e.target.value)} placeholder="Tanda 2" />}
-        </Campo>
+        <div className="grid grid-cols-2 gap-3">
+          <Campo label="Nombre">
+            {(id) => <input id={id} className={inputCls} value={nombre} onChange={(e) => setNombre(e.target.value)} placeholder="Tanda 2" />}
+          </Campo>
+          <Campo label="¿Cuándo arrancó?" ayuda="Para medir cuánto tardan en venderse">
+            {(id) => (
+              <input
+                id={id}
+                type="date"
+                className={inputCls}
+                value={fechaInicio}
+                max={diaAR()}
+                onChange={(e) => setFechaInicio(e.target.value)}
+              />
+            )}
+          </Campo>
+        </div>
 
         <div className="grid grid-cols-2 gap-3">
           <Campo label="Gasto total" ayuda="Lo que pagaron en total, con envío">

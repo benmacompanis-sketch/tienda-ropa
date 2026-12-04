@@ -20,7 +20,8 @@ export default function VentasLista({
     .filter(({ v }) => !socio || v.vendedor === socio || v.senaPor === socio)
     .sort((a, b) => b.v.fecha.localeCompare(a.v.fecha))
   const nVentas = ventas.filter(({ v }) => v.estado === 'vendida').length
-  const nSenas = ventas.length - nVentas
+  const nSenas = ventas.filter(({ v }) => v.estado === 'senada').length
+  const nPropias = ventas.filter(({ v }) => v.estado === 'propia').length
   const cobrado = ventas.reduce((a, { v }) => a + cobradoDe(v), 0)
   const ganancia = ventas.reduce((a, { v, m }) => a + gananciaDe(v, m.costo), 0)
 
@@ -39,7 +40,9 @@ export default function VentasLista({
 
       <p className="text-sm text-slate-600 mt-3 mb-2 tabular-nums">
         {nVentas} {nVentas === 1 ? 'venta' : 'ventas'}
-        {nSenas > 0 && ` · ${nSenas} ${nSenas === 1 ? 'seña' : 'señas'}`} · {pesos(cobrado)} cobrados ·{' '}
+        {nSenas > 0 && ` · ${nSenas} ${nSenas === 1 ? 'seña' : 'señas'}`}
+        {nPropias > 0 && ` · ${nPropias} ${nPropias === 1 ? 'se la quedó un socio' : 'se las quedaron socios'}`} ·{' '}
+        {pesos(cobrado)} cobrados ·{' '}
         <span className={cx('font-semibold', colorPlata(ganancia))}>{pesosConSigno(ganancia)} de ganancia</span>
       </p>
 

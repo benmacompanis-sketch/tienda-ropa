@@ -82,6 +82,8 @@ model StockTanda {
   gastoTotal Float        @default(0)
   aportes    Json         @default("{}")
   notas      String       @default("")
+  // Cuándo arrancó la tanda (si no se cargó, se usa createdAt)
+  fechaInicio DateTime?
   createdAt  DateTime     @default(now())
   updatedAt  DateTime     @updatedAt
   mallas     StockMalla[]
@@ -96,11 +98,8 @@ model StockMalla {
   videos    String[]
   talles    Json         @default("[]")
   notas     String       @default("")
-  // Detalle / falla (mancha, hilo suelto…) con sus propias fotos y videos
-  conDetalle    Boolean  @default(false)
-  detalleNota   String   @default("")
-  detalleFotos  String[] @default([])
-  detalleVideos String[] @default([])
+  // Unidades con detalle (mancha, hilo suelto…): [{ id, talleId, nota, fotos, videos }], una por unidad
+  detalles  Json         @default("[]")
   createdAt DateTime     @default(now())
   updatedAt DateTime     @updatedAt
   tanda     StockTanda   @relation(fields: [tandaId], references: [id], onDelete: Cascade)
@@ -120,6 +119,7 @@ model StockVenta {
   sena      Float      @default(0)
   senaPor   String? // quién cobró la seña
   cliente   String     @default("")
+  detalleId String? // si la unidad vendida/señada es una con detalle
   fecha     DateTime   @default(now())
   createdAt DateTime   @default(now())
   malla     StockMalla @relation(fields: [mallaId], references: [id], onDelete: Cascade)

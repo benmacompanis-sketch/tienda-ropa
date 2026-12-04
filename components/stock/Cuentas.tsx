@@ -53,6 +53,13 @@ export default function Cuentas({ stats: s, onEditar }: { stats: TandaStats; onE
         </div>
         <div className="mt-3 text-sm divide-y divide-slate-100">
           <Fila label={s.senas > 0 ? 'Cobrado (ventas + señas)' : 'Cobrado en ventas'} valor={pesos(s.recaudado)} />
+          {s.propias > 0 && (
+            <Fila
+              label={`+ ${s.propias === 1 ? 'La que se quedó un socio' : `Las ${s.propias} que se quedaron ustedes`} (al costo)`}
+              valor={pesos(s.valorPropias)}
+              className="text-amber-800"
+            />
+          )}
           <Fila label="− Gasto total (mallas + envío)" valor={pesos(s.gastoTotal)} />
           <Fila label="= Ganancia neta" valor={pesosConSigno(s.gananciaNeta)} fuerte />
           <Fila
@@ -68,7 +75,7 @@ export default function Cuentas({ stats: s, onEditar }: { stats: TandaStats; onE
             />
           )}
           <Fila
-            label={`Sin vender todavía (${s.unidades - s.vendidas} u., al costo)`}
+            label={`Sin vender todavía (${s.unidades - s.vendidas - s.propias} u., al costo)`}
             valor={pesos(s.valorStock)}
             className="text-xs"
           />
@@ -114,7 +121,8 @@ export default function Cuentas({ stats: s, onEditar }: { stats: TandaStats; onE
         </div>
         <p className="text-xs text-slate-500 mb-4">
           La ganancia se reparte en partes iguales: cada uno se lleva lo que puso{' '}
-          {parte >= 0 ? `+ ${pesos(parte)}` : `− ${pesos(-parte)}`} (¼ de la ganancia neta, si cerraran hoy).
+          {parte >= 0 ? `+ ${pesos(parte)}` : `− ${pesos(-parte)}`} (¼ de la ganancia neta, si cerraran hoy)
+          {s.propias > 0 ? ', menos lo que costaron las mallas que se quedó.' : '.'}
         </p>
 
         {s.sumaAportes === 0 ? (
@@ -152,9 +160,17 @@ export default function Cuentas({ stats: s, onEditar }: { stats: TandaStats; onE
                   <dt className="text-slate-500">Su parte</dt>
                   <dd className={cx('font-medium', colorPlata(p.parteGanancia))}>{pesosConSigno(p.parteGanancia)}</dd>
                 </div>
+                {p.descuento > 0 && (
+                  <div className="flex justify-between gap-2 text-amber-800">
+                    <dt>
+                      Se quedó {p.propias} {p.propias === 1 ? 'malla' : 'mallas'}
+                    </dt>
+                    <dd className="font-medium">−{pesos(p.descuento)}</dd>
+                  </div>
+                )}
                 <div className="flex justify-between gap-2 border-t border-slate-200 pt-1 text-sm">
                   <dt className="text-slate-700 font-medium">Se lleva</dt>
-                  <dd className="font-bold text-slate-900">{pesos(p.seLleva)}</dd>
+                  <dd className={cx('font-bold', p.seLleva < 0 ? 'text-rose-600' : 'text-slate-900')}>{pesos(p.seLleva)}</dd>
                 </div>
                 <div className="flex justify-between gap-2 pt-1">
                   <dt className="text-slate-500">Vendió</dt>
@@ -167,7 +183,7 @@ export default function Cuentas({ stats: s, onEditar }: { stats: TandaStats; onE
                   <dd className="font-medium">{pesos(p.cobrado)}</dd>
                 </div>
               </dl>
-              {s.vendidas + s.senadas > 0 && (
+              {s.vendidas + s.senadas + s.propias > 0 && (
                 <p
                   className={cx(
                     'mt-2 rounded-lg px-2 py-1 text-center text-[11px] font-semibold',
@@ -189,11 +205,12 @@ export default function Cuentas({ stats: s, onEditar }: { stats: TandaStats; onE
           ))}
         </div>
 
-        {s.vendidas + s.senadas > 0 && (
+        {s.vendidas + s.senadas + s.propias > 0 && (
           <div className="mt-4">
             <h3 className="text-sm font-semibold text-slate-900">Para quedar a mano hoy</h3>
             <p className="text-xs text-slate-500 mb-2">
-              Contando que cada uno tiene la plata de lo que vendió o señó y que cada uno se lleva lo que puso + su parte.
+              Contando que cada uno tiene la plata de lo que vendió o señó y que cada uno se lleva lo que puso + su parte
+              {s.propias > 0 && ' (al que se quedó alguna, menos lo que costó)'}.
             </p>
             {s.transferencias.length === 0 ? (
               <p className="text-sm text-slate-500">No hace falta pasarse plata.</p>

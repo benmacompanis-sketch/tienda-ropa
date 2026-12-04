@@ -9,6 +9,7 @@ import {
   pesos,
   sugerirCalzaComo,
   type Calce,
+  type Detalle,
   type Malla,
   type Tanda,
 } from '@/lib/stock/shared'
@@ -28,7 +29,8 @@ type TalleForm = {
   botamanga: string
 }
 
-type Grupo = 'malla' | 'detalle'
+/** 'malla' = fotos de la malla; si no, el id del detalle */
+type Grupo = string
 type Subida = { id: string; grupo: Grupo; nombre: string; tipo: 'foto' | 'video'; pct: number }
 
 function talleVacio(): TalleForm {
@@ -143,10 +145,7 @@ export default function MallaForm({
   const [fotos, setFotos] = useState<string[]>(malla?.fotos ?? [])
   const [videos, setVideos] = useState<string[]>(malla?.videos ?? [])
   const [notas, setNotas] = useState(malla?.notas ?? '')
-  const [conDetalle, setConDetalle] = useState(malla?.conDetalle ?? false)
-  const [detalleNota, setDetalleNota] = useState(malla?.detalleNota ?? '')
-  const [detalleFotos, setDetalleFotos] = useState<string[]>(malla?.detalleFotos ?? [])
-  const [detalleVideos, setDetalleVideos] = useState<string[]>(malla?.detalleVideos ?? [])
+  const [detalles, setDetalles] = useState<Detalle[]>(malla?.detalles ?? [])
   const [talles, setTalles] = useState<TalleForm[]>(
     malla?.talles.length
       ? malla.talles.map((t) => ({
@@ -165,19 +164,27 @@ export default function MallaForm({
   const vendidasPorTalle = useMemo(() => {
     if (!malla) return {} as Record<string, number>
     const s = mallaStats(malla).porTalle
-    // Las señadas también ocupan stock: no se puede bajar la cantidad por debajo de vendidas + señadas
-    return Object.fromEntries(Object.entries(s).map(([k, v]) => [k, v.vendidas + v.senadas]))
+    // Las señadas y las que se quedó un socio también ocupan stock: la cantidad no puede bajar de eso
+    return Object.fromEntries(Object.entries(s).map(([k, v]) => [k, v.vendidas + v.senadas + v.propias]))
   }, [malla])
 
   const media = mediaDe({ fotos, videos })
-  const mediaDetalle = mediaDe({ fotos: detalleFotos, videos: detalleVideos })
   const unidades = talles.reduce((a, t) => a + t.cantidad, 0)
 
   const cambiarTalle = (id: string, cambios: Partial<TalleForm>) =>
     setTalles((ts) => ts.map((t) => (t.id === id ? { ...t, ...cambios } : t)))
 
-  const setters = (grupo: Grupo, tipo: 'foto' | 'video') =>
-    grupo === 'detalle' ? (tipo === 'video' ? setDetalleVideos : setDetalleFotos) : tipo === 'video' ? setVideos : setFotos
+  const cambiarDetalle = (id: string, cambios: Partial<Detalle>) =>
+    setDetalles((ds) => ds.map((d) => (d.id === id ? { ...d, ...cambios } : d)))
+
+  // Actualiza la lista de fotos o videos de la malla o de un detalle
+  const setters =
+    (grupo: Grupo, tipo: 'foto' | 'video') =>
+    (fn: (lista: string[]) => string[]) => {
+      if (grupo === 'malla') return (tipo === 'video' ? setVideos : setFotos)(fn)
+      const campo = tipo === 'video' ? 'videos' : 'fotos'
+      setDetalles((ds) => ds.map((d) => (d.id === grupo ? { ...d, [campo]: fn(d[campo]) } : d)))
+    }
 
   const subir = (files: FileList | null, grupo: Grupo) => {
     if (!files?.length) return
@@ -201,11 +208,16 @@ export default function MallaForm({
     if (talles.length === 0) return setError('Agregá al menos un talle.')
     if (talles.some((t) => !t.talle.trim())) return setError('A cada talle ponele el nombre (ej: M).')
     if (subidas.length) return setError('Esperá a que terminen de subir los archivos.')
-    if (conDetalle && !detalleNota.trim() && mediaDetalle.length === 0)
-      return setError('Contá qué detalle tiene (o subí una foto del detalle).')
+    const detallesVivos = detalles.filter((d) => talles.some((t) => t.id === d.talleId))
+    for (const d of detallesVivos) {
+      const t = talles.find((x) => x.id === d.talleId)!
+      if (!d.nota.trim()) return setError(`Contá qué tiene la unidad con detalle del talle ${t.talle.toUpperCase()}.`)
+      if (!d.fotos.length && !d.videos.length)
+        return setError(`Subí una foto o video del detalle del talle ${t.talle.toUpperCase()}.`)
+    }
     for (const t of talles) {
       const v = vendidasPorTalle[t.id] ?? 0
-      if (t.cantidad < v) return setError(`Del talle ${t.talle} ya hay ${v} vendidas o señadas, la cantidad no puede ser menor.`)
+      if (t.cantidad < v) return setError(`Del talle ${t.talle} ya no están ${v} (vendidas, señadas o de un socio): la cantidad no puede ser menor.`)
     }
 
     const body = {
@@ -215,11 +227,7 @@ export default function MallaForm({
       fotos,
       videos,
       notas,
-      // Si se marcó "No", se borra lo que se haya cargado del detalle
-      conDetalle,
-      detalleNota: conDetalle ? detalleNota.trim() : '',
-      detalleFotos: conDetalle ? detalleFotos : [],
-      detalleVideos: conDetalle ? detalleVideos : [],
+      detalles: detallesVivos.map((d) => ({ ...d, nota: d.nota.trim() })),
       talles: talles.map((t) => ({
         id: t.id,
         talle: t.talle.trim().toUpperCase(),
@@ -321,73 +329,6 @@ export default function MallaForm({
           />
         </section>
 
-        {/* Detalle / falla */}
-        <section
-          className={cx(
-            'rounded-2xl border p-3.5 transition-colors',
-            conDetalle ? 'border-dashed border-orange-300 bg-orange-50' : 'border-slate-200'
-          )}
-        >
-          <div className="flex items-start justify-between gap-3">
-            <div>
-              <h3 className="flex items-center gap-1.5 text-sm font-medium text-slate-700">
-                <TriangleAlert size={15} className={conDetalle ? 'text-orange-600' : 'text-slate-400'} />
-                ¿Tiene algún detalle?
-              </h3>
-              <p className="mt-0.5 text-xs text-slate-500">Mancha, hilo suelto, costura floja… Se va a ver en otro color.</p>
-            </div>
-            <div className="grid shrink-0 grid-cols-2 gap-1 rounded-xl bg-slate-100 p-1" role="radiogroup" aria-label="¿Tiene algún detalle?">
-              {[false, true].map((v) => (
-                <button
-                  key={String(v)}
-                  type="button"
-                  role="radio"
-                  aria-checked={conDetalle === v}
-                  onClick={() => setConDetalle(v)}
-                  className={cx(
-                    'rounded-lg px-3 py-1.5 text-xs font-medium transition-colors',
-                    conDetalle === v
-                      ? v
-                        ? 'bg-orange-600 text-white shadow-sm'
-                        : 'bg-white text-slate-900 shadow-sm'
-                      : 'text-slate-500 hover:text-slate-800'
-                  )}
-                >
-                  {v ? 'Sí' : 'No'}
-                </button>
-              ))}
-            </div>
-          </div>
-
-          {conDetalle && (
-            <div className="mt-3 space-y-3">
-              <Campo label="¿Qué tiene?">
-                {(id) => (
-                  <textarea
-                    id={id}
-                    className={cx(inputCls, 'bg-white')}
-                    rows={2}
-                    value={detalleNota}
-                    onChange={(e) => setDetalleNota(e.target.value)}
-                    placeholder="Ej: hilo suelto en la costura de atrás, manchita en la pierna izquierda"
-                  />
-                )}
-              </Campo>
-              <div>
-                <span className="mb-1.5 block text-sm font-medium text-slate-700">Fotos y videos del detalle</span>
-                <Galeria
-                  items={mediaDetalle}
-                  subidas={subidas.filter((x) => x.grupo === 'detalle')}
-                  onSubir={(files) => subir(files, 'detalle')}
-                  onQuitar={quitar('detalle')}
-                  onVer={(i) => setVisor({ items: mediaDetalle, inicio: i })}
-                  detalle
-                />
-              </div>
-            </div>
-          )}
-        </section>
-
         {/* Talles */}
         <section>
           <div className="flex items-center justify-between mb-2">
@@ -402,6 +343,13 @@ export default function MallaForm({
           <div className="space-y-3">
             {talles.map((t) => {
               const vendidas = vendidasPorTalle[t.id] ?? 0
+              const dets = detalles.filter((d) => d.talleId === t.id)
+              const ventasT = malla?.ventas.filter((v) => v.talleId === t.id) ?? []
+              const idsDets = new Set(dets.map((d) => d.id))
+              const ocupadasSin = ventasT.filter((v) => !v.detalleId || !idsDets.has(v.detalleId)).length
+              // No se puede bajar de lo vendido/señado ni de las unidades con detalle
+              const minimo = Math.max(1, vendidas, dets.length + ocupadasSin)
+              const puedeOtroDetalle = dets.length + ocupadasSin < t.cantidad
               return (
                 <div key={t.id} className="rounded-2xl border border-slate-200 p-3.5 space-y-3">
                   <div className="flex items-start gap-3">
@@ -426,7 +374,7 @@ export default function MallaForm({
                         <button
                           type="button"
                           className="h-full px-3 text-slate-500 hover:bg-slate-100 disabled:opacity-30"
-                          disabled={t.cantidad <= Math.max(1, vendidas)}
+                          disabled={t.cantidad <= minimo}
                           onClick={() => cambiarTalle(t.id, { cantidad: t.cantidad - 1 })}
                           aria-label="Menos"
                         >
@@ -446,13 +394,16 @@ export default function MallaForm({
                     <div className="ml-auto flex h-[46px] sm:h-[42px] items-center gap-2 self-end">
                       {vendidas > 0 && (
                         <span className="text-xs text-emerald-600 font-medium">
-                          {vendidas} vendida{vendidas > 1 ? 's' : ''}/señada{vendidas > 1 ? 's' : ''}
+                          {vendidas} ya {vendidas > 1 ? 'salieron' : 'salió'}
                         </span>
                       )}
                       {talles.length > 1 && vendidas === 0 && (
                         <button
                           type="button"
-                          onClick={() => setTalles((ts) => ts.filter((x) => x.id !== t.id))}
+                          onClick={() => {
+                            setTalles((ts) => ts.filter((x) => x.id !== t.id))
+                            setDetalles((ds) => ds.filter((d) => d.talleId !== t.id))
+                          }}
                           className="p-1 text-slate-400 hover:text-rose-500"
                           aria-label="Quitar talle"
                         >
@@ -510,6 +461,83 @@ export default function MallaForm({
                         <DecimalInput id={id} value={t.botamanga} onChange={(v) => cambiarTalle(t.id, { botamanga: v })} sufijo="cm" />
                       )}
                     </Campo>
+                  </div>
+
+                  {/* Unidades con detalle: de las N de este talle, cuáles tienen algo */}
+                  <div className="space-y-2.5 border-t border-slate-100 pt-3">
+                    {dets.map((d, i) => {
+                      const ocupada = ventasT.some((v) => v.detalleId === d.id)
+                      const items = mediaDe(d)
+                      return (
+                        <div key={d.id} className="space-y-2.5 rounded-xl border border-dashed border-orange-300 bg-orange-50 p-3">
+                          <div className="flex items-center justify-between gap-2">
+                            <span className="flex items-center gap-1.5 text-sm font-semibold text-orange-800">
+                              <TriangleAlert size={14} />
+                              {t.talle.toUpperCase() || 'Talle'} con detalle{dets.length > 1 ? ` #${i + 1}` : ''}
+                            </span>
+                            {ocupada ? (
+                              <span className="text-xs font-medium text-orange-700">Ya vendida o señada</span>
+                            ) : (
+                              <button
+                                type="button"
+                                onClick={() => setDetalles((ds) => ds.filter((x) => x.id !== d.id))}
+                                className="p-1 text-orange-400 hover:text-rose-600"
+                                aria-label="Quitar unidad con detalle"
+                              >
+                                <Trash2 size={15} />
+                              </button>
+                            )}
+                          </div>
+                          <Campo label={<>¿Qué tiene? <span className="text-rose-500">*</span></>}>
+                            {(id) => (
+                              <textarea
+                                id={id}
+                                className={cx(inputCls, 'bg-white')}
+                                rows={2}
+                                value={d.nota}
+                                onChange={(e) => cambiarDetalle(d.id, { nota: e.target.value })}
+                                placeholder="Ej: hilo suelto en la costura de atrás, manchita en la pierna izquierda"
+                              />
+                            )}
+                          </Campo>
+                          <div>
+                            <span className="mb-1.5 block text-sm font-medium text-slate-700">
+                              Foto o video del detalle <span className="text-rose-500">*</span>
+                            </span>
+                            <Galeria
+                              items={items}
+                              subidas={subidas.filter((x) => x.grupo === d.id)}
+                              onSubir={(files) => subir(files, d.id)}
+                              onQuitar={quitar(d.id)}
+                              onVer={(i) => setVisor({ items, inicio: i })}
+                              detalle
+                            />
+                          </div>
+                        </div>
+                      )
+                    })}
+                    <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1">
+                      <button
+                        type="button"
+                        disabled={!puedeOtroDetalle}
+                        onClick={() =>
+                          setDetalles((ds) => [...ds, { id: nuevoId(), talleId: t.id, nota: '', fotos: [], videos: [] }])
+                        }
+                        className="flex items-center gap-1.5 rounded-lg py-1 text-sm font-medium text-orange-700 hover:text-orange-900 disabled:text-slate-300"
+                      >
+                        <TriangleAlert size={14} />
+                        {dets.length ? 'Marcar otra con detalle' : 'Marcar una unidad con detalle'}
+                      </button>
+                      {dets.length > 0 && (
+                        <span className="text-xs text-slate-500">
+                          {t.cantidad === dets.length
+                            ? t.cantidad === 1
+                              ? 'La única tiene detalle'
+                              : 'Todas tienen detalle'
+                            : `De ${t.cantidad}, ${dets.length} con detalle y ${t.cantidad - dets.length} sin`}
+                        </span>
+                      )}
+                    </div>
                   </div>
                 </div>
               )
