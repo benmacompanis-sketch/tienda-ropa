@@ -31,9 +31,38 @@ export type Venta = {
   mallaId: string
   talleId: string
   talle: string
+  /** "senada": reservada con seña, todavía no se pagó el resto */
+  estado: 'vendida' | 'senada'
+  /** Quién la vendió (cobró el resto). En una señada es el mismo que cobró la seña. */
   vendedor: Socio
+  /** Precio total. En una señada: el acordado (0 si no se acordó). */
   precio: number
+  sena: number
+  senaPor: Socio | null
+  cliente: string
   fecha: string
+}
+
+/** Plata que efectivamente entró por esta venta/seña. */
+export function cobradoDe(v: Venta): number {
+  return v.estado === 'senada' ? v.sena : v.precio
+}
+
+/** Cuánto cobró cada socio en esta venta/seña (la seña la cobra uno y el resto puede cobrarlo otro). */
+export function cobrosDe(v: Venta): { socio: Socio; monto: number }[] {
+  if (v.estado === 'senada') return [{ socio: v.senaPor ?? v.vendedor, monto: v.sena }]
+  if (v.senaPor && v.sena > 0) {
+    return [
+      { socio: v.senaPor, monto: v.sena },
+      { socio: v.vendedor, monto: v.precio - v.sena },
+    ]
+  }
+  return [{ socio: v.vendedor, monto: v.precio }]
+}
+
+/** Ganancia que aporta: venta completa = precio − costo; seña = la seña entera (es plata que ya entró). */
+export function gananciaDe(v: Venta, costo: number): number {
+  return v.estado === 'senada' ? v.sena : v.precio - costo
 }
 
 export type Malla = {
@@ -82,37 +111,50 @@ const TOLERANCIA = 1 // pesos: diferencias menores se consideran "coincide"
 export type MallaStats = {
   unidades: number
   vendidas: number
+  senadas: number
   disponibles: number
-  porTalle: Record<string, { vendidas: number; disponibles: number }>
+  porTalle: Record<string, { vendidas: number; senadas: number; disponibles: number }>
   costoTotal: number
   recaudado: number
+  senas: number
   ganancia: number
-  estado: 'stock' | 'parcial' | 'vendida' | 'sin-talles'
+  estado: 'stock' | 'parcial' | 'senada' | 'vendida' | 'sin-talles'
 }
 
 export function mallaStats(m: Malla): MallaStats {
   const porTalle: MallaStats['porTalle'] = {}
   let unidades = 0
-  let vendidas = 0
   for (const t of m.talles) {
-    const v = m.ventas.filter((x) => x.talleId === t.id).length
-    porTalle[t.id] = { vendidas: v, disponibles: Math.max(0, t.cantidad - v) }
+    const delTalle = m.ventas.filter((x) => x.talleId === t.id)
+    const v = delTalle.filter((x) => x.estado === 'vendida').length
+    const s = delTalle.length - v
+    porTalle[t.id] = { vendidas: v, senadas: s, disponibles: Math.max(0, t.cantidad - v - s) }
     unidades += t.cantidad
-    vendidas += v
   }
-  const recaudado = m.ventas.reduce((a, v) => a + v.precio, 0)
-  const disponibles = Math.max(0, unidades - vendidas)
+  const vendidas = m.ventas.filter((v) => v.estado === 'vendida').length
+  const senadas = m.ventas.length - vendidas
+  const disponibles = Math.max(0, unidades - vendidas - senadas)
   const estado: MallaStats['estado'] =
-    unidades === 0 ? 'sin-talles' : disponibles === 0 ? 'vendida' : vendidas > 0 ? 'parcial' : 'stock'
+    unidades === 0
+      ? 'sin-talles'
+      : vendidas >= unidades
+        ? 'vendida'
+        : disponibles === 0
+          ? 'senada'
+          : vendidas + senadas > 0
+            ? 'parcial'
+            : 'stock'
   return {
     unidades,
     vendidas,
+    senadas,
     disponibles,
     porTalle,
     costoTotal: m.costo * unidades,
-    recaudado,
-    // Ganancia de esta malla = lo que se vendió − lo que costaron esas unidades
-    ganancia: recaudado - m.costo * m.ventas.length,
+    recaudado: m.ventas.reduce((a, v) => a + cobradoDe(v), 0),
+    senas: m.ventas.filter((v) => v.estado === 'senada').reduce((a, v) => a + v.sena, 0),
+    // Ventas completas: venta − compra. Señas: se suma la seña entera.
+    ganancia: m.ventas.reduce((a, v) => a + gananciaDe(v, m.costo), 0),
     estado,
   }
 }
@@ -133,6 +175,8 @@ export type TandaStats = {
   mallas: number
   unidades: number
   vendidas: number
+  senadas: number
+  senas: number
   enStock: number
   costoMallas: number
   envio: number
@@ -156,23 +200,32 @@ export type TandaStats = {
 export function tandaStats(t: Tanda): TandaStats {
   let unidades = 0
   let vendidas = 0
+  let senadas = 0
+  let senas = 0
   let costoMallas = 0
   let recaudado = 0
   let costoVendido = 0
+  let margenVendido = 0
   const cobrado = new Map<Socio, { n: number; monto: number }>(SOCIOS.map((s) => [s, { n: 0, monto: 0 }]))
 
   for (const m of t.mallas) {
     const ms = mallaStats(m)
     unidades += ms.unidades
     vendidas += ms.vendidas
+    senadas += ms.senadas
+    senas += ms.senas
     costoMallas += ms.costoTotal
     recaudado += ms.recaudado
-    costoVendido += m.costo * m.ventas.length
+    costoVendido += m.costo * ms.vendidas
     for (const v of m.ventas) {
-      const c = cobrado.get(v.vendedor)
-      if (c) {
-        c.n += 1
-        c.monto += v.precio
+      if (v.estado === 'vendida') {
+        margenVendido += v.precio - m.costo
+        const c = cobrado.get(v.vendedor)
+        if (c) c.n += 1
+      }
+      for (const { socio, monto } of cobrosDe(v)) {
+        const c = cobrado.get(socio)
+        if (c) c.monto += monto
       }
     }
   }
@@ -205,7 +258,9 @@ export function tandaStats(t: Tanda): TandaStats {
     mallas: t.mallas.length,
     unidades,
     vendidas,
-    enStock: unidades - vendidas,
+    senadas,
+    senas,
+    enStock: unidades - vendidas - senadas,
     costoMallas,
     envio: t.envio,
     calculado,
@@ -215,7 +270,7 @@ export function tandaStats(t: Tanda): TandaStats {
     gastoCoincide: !gastoCargado || Math.abs(diferenciaGasto) < TOLERANCIA,
     recaudado,
     costoVendido,
-    margenVendido: recaudado - costoVendido,
+    margenVendido,
     gananciaNeta,
     porcentaje: gastoTotal > 0 ? (gananciaNeta / gastoTotal) * 100 : null,
     valorStock: costoMallas - costoVendido,

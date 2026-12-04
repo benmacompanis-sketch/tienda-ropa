@@ -72,7 +72,8 @@ export default function MallaForm({
   const vendidasPorTalle = useMemo(() => {
     if (!malla) return {} as Record<string, number>
     const s = mallaStats(malla).porTalle
-    return Object.fromEntries(Object.entries(s).map(([k, v]) => [k, v.vendidas]))
+    // Las señadas también ocupan stock: no se puede bajar la cantidad por debajo de vendidas + señadas
+    return Object.fromEntries(Object.entries(s).map(([k, v]) => [k, v.vendidas + v.senadas]))
   }, [malla])
 
   const media: ItemMedia[] = [
@@ -109,7 +110,7 @@ export default function MallaForm({
     if (subidas.length) return setError('Esperá a que terminen de subir los archivos.')
     for (const t of talles) {
       const v = vendidasPorTalle[t.id] ?? 0
-      if (t.cantidad < v) return setError(`Del talle ${t.talle} ya se vendieron ${v}, la cantidad no puede ser menor.`)
+      if (t.cantidad < v) return setError(`Del talle ${t.talle} ya hay ${v} vendidas o señadas, la cantidad no puede ser menor.`)
     }
 
     const body = {
@@ -326,7 +327,11 @@ export default function MallaForm({
                       </div>
                     </div>
                     <div className="ml-auto flex h-[46px] sm:h-[42px] items-center gap-2 self-end">
-                      {vendidas > 0 && <span className="text-xs text-emerald-600 font-medium">{vendidas} vendida{vendidas > 1 ? 's' : ''}</span>}
+                      {vendidas > 0 && (
+                        <span className="text-xs text-emerald-600 font-medium">
+                          {vendidas} vendida{vendidas > 1 ? 's' : ''}/señada{vendidas > 1 ? 's' : ''}
+                        </span>
+                      )}
                       {talles.length > 1 && vendidas === 0 && (
                         <button
                           type="button"

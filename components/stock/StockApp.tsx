@@ -1,7 +1,7 @@
 'use client'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Plus, RefreshCw, Search, Settings2, TriangleAlert, Waves } from 'lucide-react'
-import { mallaStats, pesos, pesosConSigno, porcentaje, tandaStats, type StockData } from '@/lib/stock/shared'
+import { mallaStats, pesos, pesosConSigno, porcentaje, tandaStats, type StockData, type Venta } from '@/lib/stock/shared'
 import { StockContext, type StockCtx } from './contexto'
 import Cuentas from './Cuentas'
 import MallaCard from './MallaCard'
@@ -9,16 +9,16 @@ import MallaDetalle from './MallaDetalle'
 import MallaForm from './MallaForm'
 import TandaForm from './TandaForm'
 import TotalGeneral from './TotalGeneral'
-import VentaForm from './VentaForm'
+import VentaForm, { type ModoVenta } from './VentaForm'
 import VentasLista from './VentasLista'
 import { Chip, Toast, colorPlata, cx, inputCls, useToast } from './ui'
 
 type Tab = 'mallas' | 'cuentas' | 'ventas'
-type Filtro = 'todas' | 'stock' | 'vendidas'
+type Filtro = 'todas' | 'stock' | 'senadas' | 'vendidas'
 type ModalState =
   | { tipo: 'detalle'; mallaId: string }
   | { tipo: 'malla'; mallaId?: string }
-  | { tipo: 'venta'; mallaId: string }
+  | { tipo: 'venta'; mallaId: string; modo: ModoVenta; ventaId?: string }
   | { tipo: 'tanda'; tandaId?: string }
   | null
 
@@ -120,6 +120,7 @@ export default function StockApp({ clave, inicial }: { clave: string; inicial: S
       .map((m) => ({ m, s: mallaStats(m) }))
       .filter(({ m, s }) => {
         if (filtro === 'stock' && s.disponibles === 0) return false
+        if (filtro === 'senadas' && s.senadas === 0) return false
         if (filtro === 'vendidas' && s.vendidas === 0) return false
         if (!q) return true
         return m.nombre.toLowerCase().includes(q) || m.talles.some((t) => t.talle.toLowerCase() === q)
@@ -128,8 +129,13 @@ export default function StockApp({ clave, inicial }: { clave: string; inicial: S
   }, [tanda, busqueda, filtro])
 
   const cerrarModal = useCallback(() => setModal(null), [])
+  const completar = (v: Venta) => setModal({ tipo: 'venta', mallaId: v.mallaId, modo: 'completar', ventaId: v.id })
 
   const modalMalla = modal && 'mallaId' in modal && modal.mallaId ? buscarMalla(modal.mallaId) : undefined
+  const modalSenada =
+    modal?.tipo === 'venta' && modal.ventaId
+      ? modalMalla?.ventas.find((v) => v.id === modal.ventaId && v.estado === 'senada')
+      : undefined
   const modalTanda = modal?.tipo === 'tanda' && modal.tandaId ? tandas.find((t) => t.id === modal.tandaId) : undefined
 
   return (
@@ -209,7 +215,10 @@ export default function StockApp({ clave, inicial }: { clave: string; inicial: S
                     {stats.vendidas}
                     <span className="text-slate-400 font-medium">/{stats.unidades}</span>
                   </p>
-                  <p className="text-xs text-slate-500">quedan {stats.enStock}</p>
+                  <p className="text-xs text-slate-500">
+                    quedan {stats.enStock}
+                    {stats.senadas > 0 && <span className="text-violet-700"> · {stats.senadas} señada{stats.senadas > 1 ? 's' : ''}</span>}
+                  </p>
                 </div>
               </div>
 
@@ -231,7 +240,7 @@ export default function StockApp({ clave, inicial }: { clave: string; inicial: S
                   [
                     ['mallas', `Mallas (${tanda.mallas.length})`],
                     ['cuentas', 'Cuentas'],
-                    ['ventas', `Ventas (${stats.vendidas})`],
+                    ['ventas', `Ventas (${stats.vendidas + stats.senadas})`],
                   ] as const
                 ).map(([k, label]) => (
                   <button
@@ -268,6 +277,11 @@ export default function StockApp({ clave, inicial }: { clave: string; inicial: S
                         <Chip activo={filtro === 'stock'} onClick={() => setFiltro('stock')}>
                           En stock ({stats.enStock})
                         </Chip>
+                        {stats.senadas > 0 && (
+                          <Chip activo={filtro === 'senadas'} onClick={() => setFiltro('senadas')}>
+                            Señadas ({stats.senadas})
+                          </Chip>
+                        )}
                         <Chip activo={filtro === 'vendidas'} onClick={() => setFiltro('vendidas')}>
                           Vendidas ({stats.vendidas})
                         </Chip>
@@ -289,7 +303,9 @@ export default function StockApp({ clave, inicial }: { clave: string; inicial: S
                           key={m.id}
                           malla={m}
                           onAbrir={() => setModal({ tipo: 'detalle', mallaId: m.id })}
-                          onVender={() => setModal({ tipo: 'venta', mallaId: m.id })}
+                          onVender={() => setModal({ tipo: 'venta', mallaId: m.id, modo: 'venta' })}
+                          onSenar={() => setModal({ tipo: 'venta', mallaId: m.id, modo: 'sena' })}
+                          onCompletar={completar}
                         />
                       ))}
                     </div>
@@ -308,7 +324,11 @@ export default function StockApp({ clave, inicial }: { clave: string; inicial: S
               {tab === 'cuentas' && <Cuentas stats={stats} onEditar={() => setModal({ tipo: 'tanda', tandaId: tanda.id })} />}
 
               {tab === 'ventas' && (
-                <VentasLista tanda={tanda} onAbrir={(m) => setModal({ tipo: 'detalle', mallaId: m.id })} />
+                <VentasLista
+                  tanda={tanda}
+                  onAbrir={(m) => setModal({ tipo: 'detalle', mallaId: m.id })}
+                  onCompletar={completar}
+                />
               )}
             </>
           ) : null}
@@ -320,7 +340,9 @@ export default function StockApp({ clave, inicial }: { clave: string; inicial: S
             malla={modalMalla}
             onClose={cerrarModal}
             onEditar={() => setModal({ tipo: 'malla', mallaId: modalMalla.id })}
-            onVender={() => setModal({ tipo: 'venta', mallaId: modalMalla.id })}
+            onVender={() => setModal({ tipo: 'venta', mallaId: modalMalla.id, modo: 'venta' })}
+            onSenar={() => setModal({ tipo: 'venta', mallaId: modalMalla.id, modo: 'sena' })}
+            onCompletar={completar}
           />
         )}
         {modal?.tipo === 'malla' && (!modal.mallaId || modalMalla) && tanda && (
@@ -332,7 +354,9 @@ export default function StockApp({ clave, inicial }: { clave: string; inicial: S
             onClose={cerrarModal}
           />
         )}
-        {modal?.tipo === 'venta' && modalMalla && <VentaForm malla={modalMalla} onClose={cerrarModal} />}
+        {modal?.tipo === 'venta' && modalMalla && (modal.modo !== 'completar' || modalSenada) && (
+          <VentaForm malla={modalMalla} modo={modal.modo} senada={modalSenada} onClose={cerrarModal} />
+        )}
         {modal?.tipo === 'tanda' && (!modal.tandaId || modalTanda) && (
           <TandaForm
             tanda={modalTanda}

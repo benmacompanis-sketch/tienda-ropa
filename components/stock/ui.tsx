@@ -83,7 +83,7 @@ export function Modal({
 // ─── Botones ─────────────────────────────────────────────────────────────────
 
 type BotonProps = React.ButtonHTMLAttributes<HTMLButtonElement> & {
-  variante?: 'primario' | 'secundario' | 'peligro' | 'fantasma' | 'venta'
+  variante?: 'primario' | 'secundario' | 'peligro' | 'fantasma' | 'venta' | 'sena'
   tam?: 'sm' | 'md'
   cargando?: boolean
 }
@@ -101,6 +101,7 @@ export function Boton({ variante = 'primario', tam = 'md', cargando, className, 
         variante === 'venta' && 'bg-emerald-600 text-white hover:bg-emerald-700 active:bg-emerald-800',
         variante === 'secundario' && 'bg-white text-slate-700 border border-slate-200 hover:bg-slate-50',
         variante === 'peligro' && 'bg-white text-rose-600 border border-rose-200 hover:bg-rose-50',
+        variante === 'sena' && 'bg-white text-violet-700 border border-violet-200 hover:bg-violet-50',
         variante === 'fantasma' && 'text-slate-500 hover:text-slate-800 hover:bg-slate-100',
         className
       )}

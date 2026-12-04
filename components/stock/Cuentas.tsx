@@ -52,7 +52,7 @@ export default function Cuentas({ stats: s, onEditar }: { stats: TandaStats; onE
           )}
         </div>
         <div className="mt-3 text-sm divide-y divide-slate-100">
-          <Fila label="Recaudado en ventas" valor={pesos(s.recaudado)} />
+          <Fila label={s.senas > 0 ? 'Cobrado (ventas + señas)' : 'Cobrado en ventas'} valor={pesos(s.recaudado)} />
           <Fila label="− Gasto total (mallas + envío)" valor={pesos(s.gastoTotal)} />
           <Fila label="= Ganancia neta" valor={pesosConSigno(s.gananciaNeta)} fuerte />
           <Fila
@@ -60,7 +60,18 @@ export default function Cuentas({ stats: s, onEditar }: { stats: TandaStats; onE
             valor={pesosConSigno(s.margenVendido)}
             className="text-xs"
           />
-          <Fila label={`Quedan en stock (${s.enStock} u., al costo)`} valor={pesos(s.valorStock)} className="text-xs" />
+          {s.senas > 0 && (
+            <Fila
+              label={`+ Señas cobradas (${s.senadas} ${s.senadas === 1 ? 'malla señada' : 'mallas señadas'})`}
+              valor={pesosConSigno(s.senas)}
+              className="text-xs text-violet-700"
+            />
+          )}
+          <Fila
+            label={`Sin vender todavía (${s.unidades - s.vendidas} u., al costo)`}
+            valor={pesos(s.valorStock)}
+            className="text-xs"
+          />
         </div>
       </Tarjeta>
 
@@ -146,13 +157,17 @@ export default function Cuentas({ stats: s, onEditar }: { stats: TandaStats; onE
                   <dd className="font-bold text-slate-900">{pesos(p.seLleva)}</dd>
                 </div>
                 <div className="flex justify-between gap-2 pt-1">
-                  <dt className="text-slate-500">
-                    Vendió {p.vendidas} {p.vendidas === 1 ? 'malla' : 'mallas'}
-                  </dt>
+                  <dt className="text-slate-500">Vendió</dt>
+                  <dd className="font-medium">
+                    {p.vendidas} {p.vendidas === 1 ? 'malla' : 'mallas'}
+                  </dd>
+                </div>
+                <div className="flex justify-between gap-2">
+                  <dt className="text-slate-500">Cobró</dt>
                   <dd className="font-medium">{pesos(p.cobrado)}</dd>
                 </div>
               </dl>
-              {s.vendidas > 0 && (
+              {s.vendidas + s.senadas > 0 && (
                 <p
                   className={cx(
                     'mt-2 rounded-lg px-2 py-1 text-center text-[11px] font-semibold',
@@ -174,11 +189,11 @@ export default function Cuentas({ stats: s, onEditar }: { stats: TandaStats; onE
           ))}
         </div>
 
-        {s.vendidas > 0 && (
+        {s.vendidas + s.senadas > 0 && (
           <div className="mt-4">
             <h3 className="text-sm font-semibold text-slate-900">Para quedar a mano hoy</h3>
             <p className="text-xs text-slate-500 mb-2">
-              Contando que cada uno tiene la plata de lo que vendió y que cada uno se lleva lo que puso + su parte.
+              Contando que cada uno tiene la plata de lo que vendió o señó y que cada uno se lleva lo que puso + su parte.
             </p>
             {s.transferencias.length === 0 ? (
               <p className="text-sm text-slate-500">No hace falta pasarse plata.</p>

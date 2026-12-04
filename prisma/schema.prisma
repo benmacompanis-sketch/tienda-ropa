@@ -109,8 +109,12 @@ model StockVenta {
   mallaId   String
   talleId   String
   talle     String
-  vendedor  String
-  precio    Float
+  estado    String     @default("vendida") // "vendida" | "senada"
+  vendedor  String // quién la vendió (cobró el resto)
+  precio    Float // precio total (si está señada: el acordado, 0 si no hay)
+  sena      Float      @default(0)
+  senaPor   String? // quién cobró la seña
+  cliente   String     @default("")
   fecha     DateTime   @default(now())
   createdAt DateTime   @default(now())
   malla     StockMalla @relation(fields: [mallaId], references: [id], onDelete: Cascade)

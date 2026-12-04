@@ -17,10 +17,10 @@ export async function PATCH(request: Request, ctx: RouteContext<'/api/stock/mall
       const nuevo = data.talles.find((x) => x.id === t)
       const nombre = actual.ventas.find((v) => v.talleId === t)?.talle ?? ''
       if (!nuevo) {
-        throw new ErrorStock(`El talle ${nombre} tiene ventas cargadas. Borrá esas ventas antes de sacarlo.`)
+        throw new ErrorStock(`El talle ${nombre} tiene ventas o señas cargadas. Borralas antes de sacarlo.`)
       }
       if (nuevo.cantidad < vendidas) {
-        throw new ErrorStock(`Del talle ${nuevo.talle} ya se vendieron ${vendidas}: la cantidad no puede ser menor.`)
+        throw new ErrorStock(`Del talle ${nuevo.talle} ya hay ${vendidas} vendidas o señadas: la cantidad no puede ser menor.`)
       }
     }
 

@@ -55,13 +55,22 @@ const DDL = [
     "mallaId" TEXT NOT NULL,
     "talleId" TEXT NOT NULL,
     "talle" TEXT NOT NULL,
+    "estado" TEXT NOT NULL DEFAULT 'vendida',
     "vendedor" TEXT NOT NULL,
     "precio" DOUBLE PRECISION NOT NULL,
+    "sena" DOUBLE PRECISION NOT NULL DEFAULT 0,
+    "senaPor" TEXT,
+    "cliente" TEXT NOT NULL DEFAULT '',
     "fecha" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
     "createdAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
     CONSTRAINT "StockVenta_pkey" PRIMARY KEY ("id"),
     CONSTRAINT "StockVenta_mallaId_fkey" FOREIGN KEY ("mallaId") REFERENCES "StockMalla"("id") ON DELETE CASCADE ON UPDATE CASCADE
   )`,
+  // Señas (por si la tabla ya existía sin estas columnas)
+  `ALTER TABLE "StockVenta" ADD COLUMN IF NOT EXISTS "estado" TEXT NOT NULL DEFAULT 'vendida'`,
+  `ALTER TABLE "StockVenta" ADD COLUMN IF NOT EXISTS "sena" DOUBLE PRECISION NOT NULL DEFAULT 0`,
+  `ALTER TABLE "StockVenta" ADD COLUMN IF NOT EXISTS "senaPor" TEXT`,
+  `ALTER TABLE "StockVenta" ADD COLUMN IF NOT EXISTS "cliente" TEXT NOT NULL DEFAULT ''`,
   `CREATE INDEX IF NOT EXISTS "StockMalla_tandaId_idx" ON "StockMalla"("tandaId")`,
   `CREATE INDEX IF NOT EXISTS "StockVenta_mallaId_idx" ON "StockVenta"("mallaId")`,
 ]
@@ -186,8 +195,12 @@ export async function getStockData(): Promise<StockData> {
                 mallaId: v.mallaId,
                 talleId: v.talleId,
                 talle: v.talle,
+                estado: v.estado === 'senada' ? 'senada' : 'vendida',
                 vendedor: v.vendedor as Socio,
                 precio: v.precio,
+                sena: v.sena,
+                senaPor: (v.senaPor as Socio | null) ?? null,
+                cliente: v.cliente,
                 fecha: v.fecha.toISOString(),
               })
             ),
@@ -233,14 +246,48 @@ export const mallaSchema = z.object({
   notas: z.string().max(2000).default(''),
 })
 
-export const ventaSchema = z.object({
-  mallaId: z.string().min(1),
-  talleId: z.string().min(1, 'Elegí el talle'),
+const fecha = z.string().max(10).optional()
+
+export const ventaSchema = z.discriminatedUnion('tipo', [
+  z.object({
+    tipo: z.literal('venta'),
+    mallaId: z.string().min(1),
+    talleId: z.string().min(1, 'Elegí el talle'),
+    vendedor: z.enum(SOCIOS, { error: 'Elegí quién la vendió' }),
+    precio: z.number({ error: 'Poné a cuánto se vendió' }).positive('Poné a cuánto se vendió'),
+    costo: plata.optional(),
+    fecha,
+  }),
+  z.object({
+    tipo: z.literal('sena'),
+    mallaId: z.string().min(1),
+    talleId: z.string().min(1, 'Elegí el talle'),
+    senaPor: z.enum(SOCIOS, { error: 'Elegí quién cobró la seña' }),
+    sena: z.number({ error: 'Poné cuánto salió la seña' }).positive('Poné cuánto salió la seña'),
+    precio: plata.optional(), // precio total acordado (opcional)
+    cliente: z.string().trim().max(80).default(''),
+    costo: plata.optional(),
+    fecha,
+  }),
+])
+
+/** Completar la venta de una malla señada */
+export const completarSchema = z.object({
   vendedor: z.enum(SOCIOS, { error: 'Elegí quién la vendió' }),
-  precio: z.number({ error: 'Poné a cuánto se vendió' }).positive('Poné a cuánto se vendió'),
+  precio: z.number({ error: 'Poné el precio total' }).positive('Poné el precio total'),
   costo: plata.optional(),
-  fecha: z.string().optional(),
+  fecha,
 })
+
+/** "2026-12-04" → esa fecha (si es hoy, la hora actual; si no, mediodía de Argentina). */
+export function parsearFecha(fecha?: string): Date {
+  const ahora = new Date()
+  if (!fecha || !/^\d{4}-\d{2}-\d{2}$/.test(fecha)) return ahora
+  const hoyAR = new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Argentina/Buenos_Aires' }).format(ahora)
+  if (fecha === hoyAR) return ahora
+  const d = new Date(`${fecha}T12:00:00-03:00`)
+  return Number.isNaN(d.getTime()) ? ahora : d
+}
 
 export class ErrorStock extends Error {
   constructor(message: string, public status = 400) {

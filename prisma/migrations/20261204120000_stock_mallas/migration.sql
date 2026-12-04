@@ -40,13 +40,23 @@ CREATE TABLE IF NOT EXISTS "StockVenta" (
     "mallaId" TEXT NOT NULL,
     "talleId" TEXT NOT NULL,
     "talle" TEXT NOT NULL,
+    "estado" TEXT NOT NULL DEFAULT 'vendida',
     "vendedor" TEXT NOT NULL,
     "precio" DOUBLE PRECISION NOT NULL,
+    "sena" DOUBLE PRECISION NOT NULL DEFAULT 0,
+    "senaPor" TEXT,
+    "cliente" TEXT NOT NULL DEFAULT '',
     "fecha" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
     "createdAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
     CONSTRAINT "StockVenta_pkey" PRIMARY KEY ("id"),
     CONSTRAINT "StockVenta_mallaId_fkey" FOREIGN KEY ("mallaId") REFERENCES "StockMalla"("id") ON DELETE CASCADE ON UPDATE CASCADE
 );
+
+-- Señas (por si la tabla ya existía sin estas columnas)
+ALTER TABLE "StockVenta" ADD COLUMN IF NOT EXISTS "estado" TEXT NOT NULL DEFAULT 'vendida';
+ALTER TABLE "StockVenta" ADD COLUMN IF NOT EXISTS "sena" DOUBLE PRECISION NOT NULL DEFAULT 0;
+ALTER TABLE "StockVenta" ADD COLUMN IF NOT EXISTS "senaPor" TEXT;
+ALTER TABLE "StockVenta" ADD COLUMN IF NOT EXISTS "cliente" TEXT NOT NULL DEFAULT '';
 
 CREATE INDEX IF NOT EXISTS "StockMalla_tandaId_idx" ON "StockMalla"("tandaId");
 CREATE INDEX IF NOT EXISTS "StockVenta_mallaId_idx" ON "StockVenta"("mallaId");

@@ -1,29 +1,31 @@
 'use client'
-import { mallaStats, pesos, pesosConSigno, type Malla, type MallaStats, type Talle } from '@/lib/stock/shared'
+import { mallaStats, pesos, pesosConSigno, type Malla, type MallaStats, type Talle, type Venta } from '@/lib/stock/shared'
 import { Miniatura, mediaDe } from './Media'
 import { Boton, colorPlata, cx } from './ui'
 
 export function EstadoBadge({ stats }: { stats: MallaStats }) {
-  const { estado, vendidas, unidades } = stats
+  const { estado, vendidas, senadas, unidades } = stats
+  let texto: string
+  if (estado === 'vendida') texto = unidades > 1 ? `Vendidas (${unidades})` : 'Vendida'
+  else if (estado === 'senada') texto = unidades > 1 ? `${senadas} señada${senadas > 1 ? 's' : ''}` : 'Señada'
+  else if (estado === 'parcial')
+    texto = [vendidas && `${vendidas} de ${unidades} vendidas`, senadas && `${senadas} señada${senadas > 1 ? 's' : ''}`]
+      .filter(Boolean)
+      .join(' · ')
+  else if (estado === 'stock') texto = 'En stock'
+  else texto = 'Sin talles'
   return (
     <span
       className={cx(
         'inline-flex shrink-0 items-center rounded-full px-2 py-0.5 text-[11px] font-semibold',
         estado === 'vendida' && 'bg-emerald-100 text-emerald-700',
+        estado === 'senada' && 'bg-violet-100 text-violet-700',
         estado === 'parcial' && 'bg-amber-100 text-amber-800',
         estado === 'stock' && 'bg-cyan-50 text-cyan-700',
         estado === 'sin-talles' && 'bg-slate-100 text-slate-500'
       )}
     >
-      {estado === 'vendida'
-        ? unidades > 1
-          ? `Vendidas (${unidades})`
-          : 'Vendida'
-        : estado === 'parcial'
-          ? `${vendidas} de ${unidades} vendidas`
-          : estado === 'stock'
-            ? 'En stock'
-            : 'Sin talles'}
+      {texto}
     </span>
   )
 }
@@ -47,13 +49,19 @@ export default function MallaCard({
   malla,
   onAbrir,
   onVender,
+  onSenar,
+  onCompletar,
 }: {
   malla: Malla
   onAbrir: () => void
   onVender: () => void
+  onSenar: () => void
+  /** Completar la venta de una seña */
+  onCompletar: (senada: Venta) => void
 }) {
   const s = mallaStats(malla)
   const media = mediaDe(malla)
+  const senadas = malla.ventas.filter((v) => v.estado === 'senada')
 
   return (
     <article
@@ -111,20 +119,46 @@ export default function MallaCard({
           <p className="mt-1.5 text-xs text-slate-500 tabular-nums">
             Costo {pesos(malla.costo)}
             {s.unidades > 1 && ' c/u'}
-            {s.vendidas > 0 && (
+            {s.vendidas + s.senadas > 0 && (
               <>
-                {' · '}Vendido {pesos(s.recaudado)}{' '}
-                <span className={cx('font-semibold', colorPlata(s.ganancia))}>({pesosConSigno(s.ganancia)})</span>
+                {' · '}
+                {s.vendidas > 0 ? `Cobrado ${pesos(s.recaudado)} ` : 'Ganancia '}
+                <span className={cx('font-semibold', colorPlata(s.ganancia))}>
+                  {s.vendidas > 0 ? `(${pesosConSigno(s.ganancia)})` : pesosConSigno(s.ganancia)}
+                </span>
               </>
             )}
           </p>
+          {senadas.length > 0 && (
+            <p className="mt-0.5 text-xs text-violet-700 truncate">
+              {senadas
+                .map((v) => `Seña ${pesos(v.sena)}${v.cliente ? ` de ${v.cliente}` : ''} (talle ${v.talle})`)
+                .join(' · ')}
+            </p>
+          )}
         </button>
 
-        {s.disponibles > 0 && (
-          <div className="mt-auto pt-2">
-            <Boton variante="venta" tam="sm" onClick={onVender}>
-              Vender
-            </Boton>
+        {(s.disponibles > 0 || senadas.length > 0) && (
+          <div className="mt-auto flex flex-wrap gap-1.5 pt-2">
+            {s.disponibles > 0 && (
+              <>
+                <Boton variante="venta" tam="sm" onClick={onVender}>
+                  Vender
+                </Boton>
+                <Boton variante="sena" tam="sm" onClick={onSenar}>
+                  Señar
+                </Boton>
+              </>
+            )}
+            {senadas.length > 0 && (
+              <Boton
+                variante="sena"
+                tam="sm"
+                onClick={() => (senadas.length === 1 ? onCompletar(senadas[0]) : onAbrir())}
+              >
+                Completar venta
+              </Boton>
+            )}
           </div>
         )}
       </div>

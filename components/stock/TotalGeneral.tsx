@@ -91,7 +91,13 @@ export default function TotalGeneral({ tandas, onElegir }: { tandas: Tanda[]; on
                   <dd className="font-bold">{pesos(p.seLleva)}</dd>
                 </div>
                 <div className="flex justify-between gap-2 pt-1">
-                  <dt className="text-slate-500">Vendió {p.n}</dt>
+                  <dt className="text-slate-500">Vendió</dt>
+                  <dd className="font-medium">
+                    {p.n} {p.n === 1 ? 'malla' : 'mallas'}
+                  </dd>
+                </div>
+                <div className="flex justify-between gap-2">
+                  <dt className="text-slate-500">Cobró</dt>
                   <dd className="font-medium">{pesos(p.cobrado)}</dd>
                 </div>
               </dl>
